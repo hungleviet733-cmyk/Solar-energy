@@ -1,0 +1,2452 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solar Energy - Mô Phỏng Hệ Thống Điện Mặt Trời</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #0b1120;
+      color: #e2e8f0;
+      margin: 0;
+      overflow: hidden;
+      user-select: none;
+    }
+    .blueprint-grid {
+      background-color: #0b1120;
+      background-image:
+        linear-gradient(to right, rgba(51, 65, 85, 0.25) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(51, 65, 85, 0.25) 1px, transparent 1px),
+        linear-gradient(to right, rgba(51, 65, 85, 0.45) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(51, 65, 85, 0.45) 1px, transparent 1px);
+      background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+    }
+    .device-card {
+      position: absolute;
+      cursor: grab;
+      contain: layout style;
+      transition: border-color 0.15s ease;
+      touch-action: none;
+    }
+    #workspaceStage, #gridLayer {
+      will-change: transform;
+    }
+    .device-card:active { cursor: grabbing; }
+    .device-card.selected {
+      box-shadow: 0 0 0 2px #38bdf8, 0 12px 24px -6px rgba(0, 0, 0, 0.6);
+    }
+    .terminal-dot {
+      width: 15px;
+      height: 15px;
+      border-radius: 9999px;
+      cursor: crosshair;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+      position: relative;
+      z-index: 20;
+      touch-action: none;
+    }
+    .terminal-dot:hover {
+      transform: scale(1.35);
+      box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.25);
+    }
+    .terminal-dot.snap-target {
+      transform: scale(1.5);
+      box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.65);
+    }
+    .terminal-dot.wiring-source {
+      transform: scale(1.55);
+      box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.75);
+    }
+    @keyframes flowAnim {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes flowAnimReverse {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: 24; }
+    }
+    .wire-flow {
+      stroke-dasharray: 8 8;
+      animation: flowAnim 0.65s linear infinite;
+    }
+    .wire-flow-reverse {
+      stroke-dasharray: 8 8;
+      animation: flowAnimReverse 0.65s linear infinite;
+    }
+    @keyframes acPulseAnim {
+      0% { stroke-dashoffset: 24; opacity: 0.95; }
+      50% { stroke-dashoffset: 12; opacity: 1; }
+      100% { stroke-dashoffset: 0; opacity: 0.95; }
+    }
+    @keyframes acPulseAnimReverse {
+      0% { stroke-dashoffset: 0; opacity: 0.95; }
+      50% { stroke-dashoffset: 12; opacity: 1; }
+      100% { stroke-dashoffset: 24; opacity: 0.95; }
+    }
+    .wire-flow-ac {
+      stroke-dasharray: 6 6;
+      animation: acPulseAnim 0.55s linear infinite;
+    }
+    .wire-flow-ac-reverse {
+      stroke-dasharray: 6 6;
+      animation: acPulseAnimReverse 0.55s linear infinite;
+    }
+    @keyframes shortFlash {
+      0%, 100% { stroke: #ef4444; stroke-width: 5; opacity: 1; }
+      50% { stroke: #fef08a; stroke-width: 6; opacity: 0.85; }
+    }
+    .wire-shorted {
+      animation: shortFlash 0.45s ease-in-out infinite;
+    }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .fan-spinning {
+      animation: spinSlow 0.6s linear infinite;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden">
+
+  <!-- TOP HEADER BAR -->
+  <header class="bg-slate-900/95 border-b border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30 shrink-0">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400">
+        <i data-lucide="sun" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <h1 class="text-sm font-bold text-slate-100 leading-tight">Solar Energy</h1>
+        <p class="text-[11px] text-slate-400 hidden sm:block">Mô phỏng hệ thống điện mặt trời tương tác</p>
+      </div>
+    </div>
+
+    <!-- Environment & Time Controls -->
+    <div class="flex flex-wrap items-center gap-3 bg-slate-800/70 border border-slate-700/70 rounded-lg px-3 py-1.5">
+      <div class="flex items-center gap-2">
+        <i data-lucide="sun-medium" class="w-4 h-4 text-amber-400"></i>
+        <span class="text-xs text-slate-300 font-medium">Nắng:</span>
+        <input id="irradianceSlider" type="range" min="0" max="100" value="85" class="w-20 sm:w-28 accent-amber-400 cursor-pointer" />
+        <span id="irradianceLabel" class="text-xs font-semibold text-amber-300 w-10">85%</span>
+      </div>
+      <div class="h-4 w-px bg-slate-700 hidden sm:block"></div>
+      <div class="flex items-center gap-2">
+        <i data-lucide="clock" class="w-4 h-4 text-sky-400"></i>
+        <span id="simTimeLabel" class="text-xs font-mono font-semibold text-sky-300 w-11">11:30</span>
+        <button id="toggleAutoTimeBtn" class="px-2 py-1 rounded text-xs font-medium bg-sky-500/20 text-sky-300 border border-sky-500/40 hover:bg-sky-500/30 flex items-center gap-1 transition">
+          <i data-lucide="play" class="w-3 h-3"></i>
+          <span>Chạy 24h</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Presets & Actions -->
+    <div class="flex items-center gap-1.5">
+      <button id="undoBtn" disabled class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 transition" title="Quay lại bước trước (Ctrl+Z)">
+        <i data-lucide="undo-2" class="w-3.5 h-3.5 text-sky-400"></i>
+        <span class="hidden sm:inline">Return</span>
+      </button>
+      <select id="presetSelect" class="bg-slate-800 border border-slate-700 text-xs text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-sky-500">
+        <option value="hybrid_full">Mẫu: Hệ Hybrid 5kW Đầy đủ</option>
+        <option value="offgrid_basic">Mẫu: Hệ Độc lập (Tự dùng)</option>
+        <option value="empty">Canvas trống (Tự lắp)</option>
+      </select>
+      <button id="toggleLeftPanelBtn" class="px-2.5 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-300 hover:bg-sky-500/30 text-xs font-semibold flex items-center gap-1.5 transition" title="Mở kho thêm thiết bị">
+        <i data-lucide="package-plus" class="w-4 h-4"></i>
+        <span class="hidden sm:inline">Thêm thiết bị</span>
+      </button>
+      <button id="toggleRightPanelBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white text-xs font-medium flex items-center gap-1.5 transition" title="Bảng thông số &amp; biểu đồ">
+        <i data-lucide="activity" class="w-4 h-4 text-emerald-400"></i>
+        <span class="hidden md:inline">Thông số</span>
+      </button>
+      <button id="helpBtn" class="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-white" title="Hướng dẫn">
+        <i data-lucide="help-circle" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- LIVE METRICS STRIP -->
+  <div class="bg-slate-900/80 border-b border-slate-800 px-3 py-1.5 grid grid-cols-2 sm:grid-cols-4 gap-2 z-20 shrink-0">
+    <div class="flex items-center justify-between bg-slate-800/50 rounded-md px-2.5 py-1 border border-slate-700/50">
+      <span class="text-[11px] text-slate-400 flex items-center gap-1"><i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i> PV Phát</span>
+      <span id="metricPv" class="text-xs font-bold text-amber-300">0 W</span>
+    </div>
+    <div class="flex items-center justify-between bg-slate-800/50 rounded-md px-2.5 py-1 border border-slate-700/50">
+      <span class="text-[11px] text-slate-400 flex items-center gap-1"><i data-lucide="battery-charging" class="w-3.5 h-3.5 text-emerald-400"></i> Pin Lưu Trữ</span>
+      <span id="metricBat" class="text-xs font-bold text-emerald-300">0 W (80%)</span>
+    </div>
+    <div class="flex items-center justify-between bg-slate-800/50 rounded-md px-2.5 py-1 border border-slate-700/50">
+      <span class="text-[11px] text-slate-400 flex items-center gap-1"><i data-lucide="plug-zap" class="w-3.5 h-3.5 text-rose-400"></i> Điện Lưới</span>
+      <span id="metricGrid" class="text-xs font-bold text-rose-300">0 W</span>
+    </div>
+    <div class="flex items-center justify-between bg-slate-800/50 rounded-md px-2.5 py-1 border border-slate-700/50">
+      <span class="text-[11px] text-slate-400 flex items-center gap-1"><i data-lucide="gauge" class="w-3.5 h-3.5 text-sky-400"></i> Tổng Tải AC</span>
+      <span id="metricLoad" class="text-xs font-bold text-sky-300">0 W</span>
+    </div>
+  </div>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="flex-1 flex relative overflow-hidden">
+
+    <!-- LEFT PALETTE: DEVICE LIBRARY (COLLAPSIBLE DRAWER) -->
+    <aside id="leftPanel" class="w-64 bg-slate-900/95 backdrop-blur-md border-r border-slate-800 flex flex-col z-30 shrink-0 absolute inset-y-0 left-0 transform -translate-x-full transition-transform duration-200 shadow-2xl">
+      <div class="p-3 border-b border-slate-800 flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Kho Thiết Bị</span>
+        <button id="closeLeftPanelBtn" class="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white" title="Thu gọn">
+          <i data-lucide="panel-left-close" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-2.5 space-y-3">
+        <div>
+          <p class="text-[11px] font-semibold text-amber-400/90 mb-1.5 px-1">Nguồn &amp; Lưu trữ</p>
+          <div class="space-y-1.5" id="paletteSources"></div>
+        </div>
+        <div>
+          <p class="text-[11px] font-semibold text-sky-400/90 mb-1.5 px-1">Đóng cắt &amp; Biến tần</p>
+          <div class="space-y-1.5" id="paletteControl"></div>
+        </div>
+        <div>
+          <p class="text-[11px] font-semibold text-emerald-400/90 mb-1.5 px-1">Thiết bị Tải (220V AC)</p>
+          <div class="space-y-1.5" id="paletteLoads"></div>
+        </div>
+        <div>
+          <p class="text-[11px] font-semibold text-cyan-400/90 mb-1.5 px-1">Đo lường &amp; Kiểm tra</p>
+          <div class="space-y-1.5" id="paletteMeters"></div>
+        </div>
+      </div>
+      <div class="p-2.5 border-t border-slate-800 bg-slate-950/50 text-[11px] text-slate-400 leading-relaxed">
+        <p><strong class="text-slate-200">Mẹo:</strong> Ấn vào 1 cổng nối rồi ấn sang cổng thứ 2 để nối dây. Dùng nút <strong>Return</strong> (hoặc Ctrl+Z) để quay lại.</p>
+      </div>
+    </aside>
+
+    <!-- CENTER CANVAS (INFINITE WORKSPACE) -->
+    <main id="canvasContainer" class="flex-1 relative overflow-hidden bg-[#0b1120] cursor-grab touch-none">
+      <canvas id="flowCanvas" class="absolute inset-0 w-full h-full pointer-events-none" style="z-index:1;"></canvas>
+      <div id="workspaceWrapper" class="absolute inset-0 pointer-events-none" style="z-index:5;">
+        <div id="workspaceStage" class="absolute left-0 top-0 w-0 h-0 overflow-visible origin-top-left pointer-events-auto">
+          <!-- SVG Layer for Wires -->
+          <svg id="wireLayer" class="absolute left-0 top-0 w-px h-px overflow-visible pointer-events-none z-10">
+            <defs>
+              <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="2.5" result="blur" />
+                <feComposite in="SourceGraphic" in2="blur" operator="over" />
+              </filter>
+            </defs>
+            <g id="wiresGroup"></g>
+            <path id="tempWire" d="" fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="6 4" class="hidden" />
+          </svg>
+
+          <!-- Devices Layer -->
+          <div id="devicesLayer" class="absolute inset-0 z-15"></div>
+        </div>
+      </div>
+
+      <!-- Zoom Controls (Always Visible) -->
+      <div class="fixed bottom-4 left-4 bg-slate-900/95 border border-slate-700 rounded-lg px-2 py-1 shadow-xl flex items-center gap-1.5 z-25">
+        <button id="zoomOutBtn" class="p-1.5 rounded hover:bg-slate-800 text-slate-300 hover:text-white" title="Thu nhỏ (-)">
+          <i data-lucide="zoom-out" class="w-4 h-4"></i>
+        </button>
+        <span id="zoomLabel" class="text-xs font-mono font-semibold text-slate-200 w-11 text-center">85%</span>
+        <button id="zoomInBtn" class="p-1.5 rounded hover:bg-slate-800 text-slate-300 hover:text-white" title="Phóng to (+)">
+          <i data-lucide="zoom-in" class="w-4 h-4"></i>
+        </button>
+        <div class="w-px h-4 bg-slate-700 mx-0.5"></div>
+        <button id="zoomFitBtn" class="px-2 py-1 rounded hover:bg-slate-800 text-[11px] font-medium text-sky-300" title="Thu gọn vừa màn hình">
+          Vừa màn
+        </button>
+      </div>
+
+      <!-- Compact Floating Wire Action Pill (Centered above bottom bar for clear visibility) -->
+      <div id="wireToolbar" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-rose-500/60 rounded-full px-3 py-1.5 shadow-xl flex items-center gap-2.5 z-40">
+        <button id="deleteSelectedWireBtn" class="px-3 py-1 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Xóa dây
+        </button>
+        <button id="deselectWireBtn" class="p-1 text-slate-300 hover:text-white" title="Bỏ chọn">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Short Circuit Alert Banner -->
+      <div id="shortCircuitBanner" class="hidden fixed top-24 left-1/2 -translate-x-1/2 bg-rose-950/95 border-2 border-rose-500 text-rose-100 px-4 py-2 rounded-lg shadow-2xl text-xs font-bold z-50 flex items-center gap-2 animate-pulse">
+        <i data-lucide="zap-off" class="w-4 h-4 text-rose-400 shrink-0"></i>
+        <span id="shortCircuitText">CẢNH BÁO NGẮN MẠCH!</span>
+      </div>
+
+      <!-- Toast Notification -->
+      <div id="toastBox" class="hidden fixed top-36 left-1/2 -translate-x-1/2 bg-slate-800 border border-amber-500/50 text-amber-200 px-4 py-2 rounded-lg shadow-2xl text-xs font-medium z-50 flex items-center gap-2">
+        <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400 shrink-0"></i>
+        <span id="toastText"></span>
+      </div>
+    </main>
+
+    <!-- RIGHT PANEL: INSPECTOR & CHART (COLLAPSIBLE DRAWER) -->
+    <aside id="rightPanel" class="w-72 bg-slate-900/95 backdrop-blur-md border-l border-slate-800 flex flex-col z-30 shrink-0 absolute inset-y-0 right-0 transform translate-x-full transition-transform duration-200 shadow-2xl">
+      <div class="p-3 border-b border-slate-800 flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Thông số &amp; Biểu đồ</span>
+        <div class="flex items-center gap-2">
+          <button id="deleteDeviceBtn" class="hidden text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Xóa
+          </button>
+          <button id="closeRightPanelBtn" class="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white" title="Thu gọn">
+            <i data-lucide="panel-right-close" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <div id="inspectorContent" class="p-3 border-b border-slate-800 text-xs space-y-3 overflow-y-auto max-h-64">
+        <p class="text-slate-400 italic">Nhấn vào một thiết bị trên sơ đồ để xem và chỉnh sửa thông số.</p>
+      </div>
+
+      <!-- Power Chart -->
+      <div class="p-3 border-b border-slate-800">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-slate-300">Biểu đồ Công suất (W)</span>
+          <span class="text-[10px] text-slate-500">Thời gian thực</span>
+        </div>
+        <div class="relative h-40 w-full">
+          <canvas id="powerChart"></canvas>
+        </div>
+      </div>
+
+      <!-- System Log -->
+      <div class="flex-1 flex flex-col min-h-0 p-3">
+        <span class="text-xs font-semibold text-slate-300 mb-2">Trạng thái Hệ thống</span>
+        <div id="systemLogs" class="flex-1 overflow-y-auto space-y-1.5 text-[11px] font-mono"></div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- HELP MODAL -->
+  <div id="helpModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-xl max-w-lg w-full p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <h2 class="text-base font-bold text-slate-100 flex items-center gap-2">
+          <i data-lucide="book-open" class="w-5 h-5 text-sky-400"></i> Hướng dẫn sử dụng Solar Energy
+        </h2>
+        <button id="closeHelpBtn" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <ul class="text-xs text-slate-300 space-y-2 leading-relaxed list-disc pl-4">
+        <li><strong>Thu phóng &amp; Di chuyển khung nhìn:</strong> Lăn con lăn chuột trên vùng lưới (hoặc bấm nút <strong>+ / - / Vừa màn</strong> ở góc dưới) để phóng to/thu nhỏ. Nhấn giữ vùng trống để kéo toàn bộ sơ đồ.</li>
+        <li><strong>Di chuyển thiết bị &amp; dây dẫn:</strong> Ấn vào thiết bị (hoặc dây dẫn) để chọn trước (viền sáng lên), sau đó mới kéo để di chuyển thiết bị hoặc kéo chấm tròn giữa dây để dời đường đi của dây.</li>
+        <li><strong>Nối dây điện (Ấn chọn):</strong> Ấn vào chấm tròn cổng nối thứ nhất (<span class="text-rose-400 font-semibold">PV+</span>, <span class="text-slate-300 font-semibold">PV-</span>, <span class="text-orange-400 font-semibold">L</span>, <span class="text-sky-400 font-semibold">N</span>) rồi ấn vào cổng nối thứ hai để nối dây. Nhấn Esc hoặc nền trống để hủy. Nếu đấu chập cực (+/- hoặc L/N), hệ thống sẽ báo <strong>Lỗi Ngắn Mạch</strong> và tự ngắt CB.</li>
+        <li><strong>Quay lại (Return):</strong> Bấm nút <strong>Return</strong> trên thanh công cụ (hoặc nhấn Ctrl+Z) để khôi phục lại trạng thái trước đó.</li>
+        <li><strong>Xóa dây điện:</strong> Nhấn vào sợi dây trên màn hình rồi chọn <em>Xóa dây</em> (hoặc nhấn phím Delete).</li>
+      </ul>
+      <div class="pt-2 flex justify-end">
+        <button id="okHelpBtn" class="px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs">Đã hiểu</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. DEVICE CATALOG & DEFINITIONS
+    // =========================================================================
+    const DEVICE_TYPES = {
+      pv: {
+        category: 'sources',
+        name: 'Tấm / Cụm Pin Mặt Trời',
+        shortName: 'Pin PV',
+        icon: 'sun',
+        color: 'amber',
+        width: 190,
+        defaultProps: { count: 1, wpPerPanel: 550 },
+        terminals: [
+          { id: 'pv_pos', label: 'PV+', type: 'dc_pos', side: 'bottom', offset: 0.32 },
+          { id: 'pv_neg', label: 'PV-', type: 'dc_neg', side: 'bottom', offset: 0.68 }
+        ]
+      },
+      battery: {
+        category: 'sources',
+        name: 'Pin Lưu Trữ LiFePO4',
+        shortName: 'Pin 48V',
+        icon: 'battery-charging',
+        color: 'emerald',
+        width: 185,
+        defaultProps: { capacityKwh: 5.12, soc: 78, maxRateW: 3000 },
+        terminals: [
+          { id: 'bat_pos', label: 'BAT+', type: 'dc_pos', side: 'top', offset: 0.32 },
+          { id: 'bat_neg', label: 'BAT-', type: 'dc_neg', side: 'top', offset: 0.68 }
+        ]
+      },
+      grid: {
+        category: 'sources',
+        name: 'Điện Lưới EVN (220V)',
+        shortName: 'Lưới EVN',
+        icon: 'utility-pole',
+        color: 'rose',
+        width: 165,
+        defaultProps: { voltage: 220, enabled: true },
+        terminals: [
+          { id: 'grid_l', label: 'L', type: 'ac_l', side: 'right', offset: 0.34 },
+          { id: 'grid_n', label: 'N', type: 'ac_n', side: 'right', offset: 0.66 }
+        ]
+      },
+      cb_dc: {
+        category: 'control',
+        name: 'CB DC (MCB 2P 63A)',
+        shortName: 'CB DC',
+        icon: 'toggle-right',
+        color: 'orange',
+        width: 150,
+        defaultProps: { closed: true, maxAmps: 63, tripped: false },
+        terminals: [
+          { id: 'in_pos', label: '+ IN', type: 'dc_pos', side: 'top', offset: 0.3 },
+          { id: 'in_neg', label: '- IN', type: 'dc_neg', side: 'top', offset: 0.7 },
+          { id: 'out_pos', label: '+ OUT', type: 'dc_pos', side: 'bottom', offset: 0.3 },
+          { id: 'out_neg', label: '- OUT', type: 'dc_neg', side: 'bottom', offset: 0.7 }
+        ]
+      },
+      cb_ac: {
+        category: 'control',
+        name: 'CB AC (MCB 2P 32A)',
+        shortName: 'CB AC',
+        icon: 'shield-check',
+        color: 'sky',
+        width: 150,
+        defaultProps: { closed: true, maxAmps: 32, tripped: false },
+        terminals: [
+          { id: 'in_l', label: 'L IN', type: 'ac_l', side: 'left', offset: 0.34 },
+          { id: 'in_n', label: 'N IN', type: 'ac_n', side: 'left', offset: 0.66 },
+          { id: 'out_l', label: 'L OUT', type: 'ac_l', side: 'right', offset: 0.34 },
+          { id: 'out_n', label: 'N OUT', type: 'ac_n', side: 'right', offset: 0.66 }
+        ]
+      },
+      inverter: {
+        category: 'control',
+        name: 'Biến Tần Hybrid 5kW',
+        shortName: 'Inverter 5kW',
+        icon: 'cpu',
+        color: 'indigo',
+        width: 225,
+        defaultProps: { maxPowerW: 5000, on: true, priority: 'SBU', overloaded: false },
+        terminals: [
+          { id: 'pv_pos', label: 'PV+', type: 'dc_pos', side: 'top', offset: 0.25 },
+          { id: 'pv_neg', label: 'PV-', type: 'dc_neg', side: 'top', offset: 0.45 },
+          { id: 'bat_pos', label: 'BAT+', type: 'dc_pos', side: 'bottom', offset: 0.28 },
+          { id: 'bat_neg', label: 'BAT-', type: 'dc_neg', side: 'bottom', offset: 0.52 },
+          { id: 'ac_in_l', label: 'AC IN L', type: 'ac_l', side: 'left', offset: 0.34 },
+          { id: 'ac_in_n', label: 'AC IN N', type: 'ac_n', side: 'left', offset: 0.66 },
+          { id: 'ac_out_l', label: 'AC OUT L', type: 'ac_l', side: 'right', offset: 0.34 },
+          { id: 'ac_out_n', label: 'AC OUT N', type: 'ac_n', side: 'right', offset: 0.66 }
+        ]
+      },
+      load_fan: {
+        category: 'loads',
+        name: 'Quạt Điện',
+        shortName: 'Quạt 60W',
+        icon: 'fan',
+        color: 'teal',
+        width: 150,
+        defaultProps: { watts: 60, on: true },
+        terminals: [
+          { id: 'l', label: 'L', type: 'ac_l', side: 'left', offset: 0.35 },
+          { id: 'n', label: 'N', type: 'ac_n', side: 'left', offset: 0.65 }
+        ]
+      },
+      load_light: {
+        category: 'loads',
+        name: 'Đèn Chiếu Sáng LED',
+        shortName: 'Đèn 20W',
+        icon: 'lightbulb',
+        color: 'yellow',
+        width: 150,
+        defaultProps: { watts: 20, on: true },
+        terminals: [
+          { id: 'l', label: 'L', type: 'ac_l', side: 'left', offset: 0.35 },
+          { id: 'n', label: 'N', type: 'ac_n', side: 'left', offset: 0.65 }
+        ]
+      },
+      load_tv: {
+        category: 'loads',
+        name: 'Smart TV',
+        shortName: 'Tivi 120W',
+        icon: 'tv',
+        color: 'purple',
+        width: 150,
+        defaultProps: { watts: 120, on: true },
+        terminals: [
+          { id: 'l', label: 'L', type: 'ac_l', side: 'left', offset: 0.35 },
+          { id: 'n', label: 'N', type: 'ac_n', side: 'left', offset: 0.65 }
+        ]
+      },
+      load_fridge: {
+        category: 'loads',
+        name: 'Tủ Lạnh Inverter',
+        shortName: 'Tủ lạnh 150W',
+        icon: 'refrigerator',
+        color: 'cyan',
+        width: 155,
+        defaultProps: { watts: 150, on: true },
+        terminals: [
+          { id: 'l', label: 'L', type: 'ac_l', side: 'left', offset: 0.35 },
+          { id: 'n', label: 'N', type: 'ac_n', side: 'left', offset: 0.65 }
+        ]
+      },
+      load_ac: {
+        category: 'loads',
+        name: 'Máy Lạnh 1 HP',
+        shortName: 'Máy lạnh 1HP',
+        icon: 'wind',
+        color: 'blue',
+        width: 170,
+        defaultProps: { watts: 850, on: true },
+        terminals: [
+          { id: 'l', label: 'L', type: 'ac_l', side: 'left', offset: 0.35 },
+          { id: 'n', label: 'N', type: 'ac_n', side: 'left', offset: 0.65 }
+        ]
+      },
+      clamp_3633td: {
+        category: 'meters',
+        name: 'Ampe Kìm 3633TD (AC/DC)',
+        shortName: '3633TD',
+        icon: 'gauge',
+        color: 'cyan',
+        width: 120,
+        defaultProps: { mode: 'AUTO', hold: false, heldAmps: 0, heldVolts: 0, heldWatts: 0 },
+        terminals: []
+      }
+    };
+
+    const TERMINAL_COLORS = {
+      dc_pos: '#ef4444',
+      dc_neg: '#64748b',
+      ac_l: '#f97316',
+      ac_n: '#38bdf8'
+    };
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      devices: [],
+      wires: [],
+      nextId: 1,
+      selectedDeviceId: null,
+      selectedWireId: null,
+      irradiance: 85,
+      simMinutes: 11 * 60 + 30,
+      autoTime: false,
+      zoom: 1.0,
+      panX: 0,
+      panY: 0,
+      panning: false,
+      panStart: { x: 0, y: 0, panX: 0, panY: 0 },
+      history: [],
+      isRestoringHistory: false,
+      draggingDevice: null,
+      dragStartPos: null,
+      dragOffset: { x: 0, y: 0 },
+      draggingWire: null,
+      wireDragStartOffset: 0,
+      wireDragStartPt: null,
+      wiringFrom: null,
+      snapTarget: null,
+      live: {
+        pvW: 0,
+        batW: 0,
+        gridW: 0,
+        loadW: 0,
+        activeDeviceIds: new Set(),
+        wireFlows: new Map(),
+        shortedWireIds: new Set(),
+        hasShortCircuit: false,
+        logs: []
+      },
+      chartHistory: {
+        labels: [],
+        pv: [],
+        load: [],
+        bat: []
+      }
+    };
+
+    const devicesLayer = document.getElementById('devicesLayer');
+    const wiresGroup = document.getElementById('wiresGroup');
+    const tempWire = document.getElementById('tempWire');
+    const workspaceStage = document.getElementById('workspaceStage');
+    const flowCanvas = document.getElementById('flowCanvas');
+    const flowCtx = flowCanvas.getContext('2d', { alpha: false });
+    const workspaceWrapper = document.getElementById('workspaceWrapper');
+    const canvasContainer = document.getElementById('canvasContainer');
+    const wireToolbar = document.getElementById('wireToolbar');
+    const inspectorContent = document.getElementById('inspectorContent');
+    const deleteDeviceBtn = document.getElementById('deleteDeviceBtn');
+    const systemLogsEl = document.getElementById('systemLogs');
+    const zoomLabelEl = document.getElementById('zoomLabel');
+
+    let canvasCssW = 0, canvasCssH = 0, canvasDpr = 1;
+    function resizeFlowCanvas() {
+      const rect = canvasContainer.getBoundingClientRect();
+      canvasCssW = Math.max(1, Math.floor(rect.width));
+      canvasCssH = Math.max(1, Math.floor(rect.height));
+      canvasDpr = Math.min(window.devicePixelRatio || 1, 2);
+      flowCanvas.width = Math.floor(canvasCssW * canvasDpr);
+      flowCanvas.height = Math.floor(canvasCssH * canvasDpr);
+    }
+    window.addEventListener('resize', resizeFlowCanvas);
+    resizeFlowCanvas();
+
+    // =========================================================================
+    // 3. INFINITE CANVAS CAMERA (GPU-COMPOSITED ZOOM & PAN)
+    // =========================================================================
+    let lastGridZoom = -1;
+    let camRafId = null;
+    function scheduleCameraTransform() {
+      if (camRafId !== null) return;
+      camRafId = requestAnimationFrame(() => {
+        camRafId = null;
+        updateCameraTransform();
+      });
+    }
+
+    function updateCameraTransform() {
+      workspaceStage.style.transform = `translate3d(${state.panX}px, ${state.panY}px, 0) scale(${state.zoom})`;
+      if (lastGridZoom !== state.zoom) {
+        lastGridZoom = state.zoom;
+        zoomLabelEl.textContent = `${Math.round(state.zoom * 100)}%`;
+      }
+    }
+
+    function applyZoom(newZoom, focusClientX = null, focusClientY = null) {
+      const clamped = Math.max(0.25, Math.min(2.5, Math.round(newZoom * 100) / 100));
+      const rect = canvasContainer.getBoundingClientRect();
+      const fx = focusClientX !== null ? focusClientX : rect.left + rect.width / 2;
+      const fy = focusClientY !== null ? focusClientY : rect.top + rect.height / 2;
+
+      const worldX = (fx - rect.left - state.panX) / state.zoom;
+      const worldY = (fy - rect.top - state.panY) / state.zoom;
+
+      state.zoom = clamped;
+      state.panX = fx - rect.left - worldX * state.zoom;
+      state.panY = fy - rect.top - worldY * state.zoom;
+
+      scheduleCameraTransform();
+    }
+
+    function fitAllToScreen() {
+      const rect = canvasContainer.getBoundingClientRect();
+      if (state.devices.length === 0) {
+        state.zoom = 1.0;
+        state.panX = 0;
+        state.panY = 0;
+        updateCameraTransform();
+        return;
+      }
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      state.devices.forEach(d => {
+        const w = DEVICE_TYPES[d.type].width;
+        minX = Math.min(minX, d.x - 40);
+        minY = Math.min(minY, d.y - 40);
+        maxX = Math.max(maxX, d.x + w + 40);
+        maxY = Math.max(maxY, d.y + 180);
+      });
+      const bw = Math.max(300, maxX - minX);
+      const bh = Math.max(300, maxY - minY);
+      const fitZoom = Math.max(0.3, Math.min(1.1, Math.min(rect.width / bw, rect.height / bh) * 0.92));
+      state.zoom = Math.round(fitZoom * 100) / 100;
+      state.panX = (rect.width - bw * state.zoom) / 2 - minX * state.zoom;
+      state.panY = (rect.height - bh * state.zoom) / 2 - minY * state.zoom;
+      updateCameraTransform();
+    }
+
+    function getStagePoint(clientX, clientY) {
+      const rect = canvasContainer.getBoundingClientRect();
+      return {
+        x: (clientX - rect.left - state.panX) / state.zoom,
+        y: (clientY - rect.top - state.panY) / state.zoom
+      };
+    }
+
+    document.getElementById('zoomInBtn').addEventListener('click', () => applyZoom(state.zoom + 0.15));
+    document.getElementById('zoomOutBtn').addEventListener('click', () => applyZoom(state.zoom - 0.15));
+    document.getElementById('zoomFitBtn').addEventListener('click', fitAllToScreen);
+
+    canvasContainer.addEventListener('wheel', e => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.1 : -0.1;
+      applyZoom(state.zoom + delta, e.clientX, e.clientY);
+    }, { passive: false });
+
+    // 2-Finger Pinch-to-Zoom Support
+    let pinchState = null;
+    canvasContainer.addEventListener('touchstart', e => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        state.panning = false;
+        const t1 = e.touches[0], t2 = e.touches[1];
+        pinchState = {
+          startDist: Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY),
+          startZoom: state.zoom
+        };
+      }
+    }, { passive: false });
+
+    canvasContainer.addEventListener('touchmove', e => {
+      if (e.touches.length === 2 && pinchState) {
+        e.preventDefault();
+        const t1 = e.touches[0], t2 = e.touches[1];
+        const curDist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+        const midX = (t1.clientX + t2.clientX) / 2;
+        const midY = (t1.clientY + t2.clientY) / 2;
+        if (pinchState.startDist > 10) {
+          applyZoom(pinchState.startZoom * (curDist / pinchState.startDist), midX, midY);
+        }
+      }
+    }, { passive: false });
+
+    canvasContainer.addEventListener('touchend', e => {
+      if (e.touches.length < 2) pinchState = null;
+    });
+
+    // Infinite Background Panning
+    canvasContainer.addEventListener('pointerdown', e => {
+      if (pinchState) return;
+      if (e.target === canvasContainer || e.target === flowCanvas || e.target === workspaceWrapper || e.target === workspaceStage || e.target === devicesLayer) {
+        state.panning = true;
+        canvasContainer.classList.replace('cursor-grab', 'cursor-grabbing');
+        state.panStart = {
+          x: e.clientX,
+          y: e.clientY,
+          panX: state.panX,
+          panY: state.panY
+        };
+      }
+    });
+
+    window.addEventListener('pointermove', e => {
+      if (pinchState) return;
+      if (state.draggingWire) {
+        const pt = getStagePoint(e.clientX, e.clientY);
+        const delta = state.draggingWire.axis === 'x'
+          ? (pt.x - state.wireDragStartPt.x)
+          : (pt.y - state.wireDragStartPt.y);
+        state.draggingWire.wire.bendOffset = Math.round((state.wireDragStartOffset + delta) / 5) * 5;
+        scheduleRenderWires();
+        return;
+      }
+      if (state.panning) {
+        state.panX = state.panStart.panX + (e.clientX - state.panStart.x);
+        state.panY = state.panStart.panY + (e.clientY - state.panStart.y);
+        scheduleCameraTransform();
+      }
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (state.draggingWire) {
+        const w = state.draggingWire.wire;
+        const newOff = w.bendOffset || 0;
+        if (newOff !== state.wireDragStartOffset) {
+          w.bendOffset = state.wireDragStartOffset;
+          pushHistory();
+          w.bendOffset = newOff;
+          state.justDraggedWire = true;
+        }
+        state.draggingWire = null;
+      }
+      if (state.panning) {
+        state.panning = false;
+        canvasContainer.classList.replace('cursor-grabbing', 'cursor-grab');
+      }
+    });
+
+    // =========================================================================
+    // 4. INITIALIZE PALETTE & CHART
+    // =========================================================================
+    function initPalette() {
+      const containers = {
+        sources: document.getElementById('paletteSources'),
+        control: document.getElementById('paletteControl'),
+        loads: document.getElementById('paletteLoads'),
+        meters: document.getElementById('paletteMeters')
+      };
+      Object.entries(DEVICE_TYPES).forEach(([type, def]) => {
+        const btn = document.createElement('button');
+        btn.className = 'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/70 text-left transition group';
+        btn.innerHTML = `
+          <div class="w-7 h-7 rounded-md bg-${def.color}-500/20 border border-${def.color}-500/30 flex items-center justify-center text-${def.color}-400 shrink-0">
+            <i data-lucide="${def.icon}" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-medium text-slate-200 truncate group-hover:text-white">${def.shortName}</div>
+            <div class="text-[10px] text-slate-400 truncate">${def.name}</div>
+          </div>
+          <i data-lucide="plus" class="w-3.5 h-3.5 text-slate-500 group-hover:text-sky-400 shrink-0"></i>
+        `;
+        btn.addEventListener('click', () => {
+          const rect = canvasContainer.getBoundingClientRect();
+          const center = getStagePoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          const sx = center.x - DEVICE_TYPES[type].width / 2 + (Math.random() - 0.5) * 60;
+          const sy = center.y - 60 + (Math.random() - 0.5) * 60;
+          addDevice(type, Math.round(sx / 10) * 10, Math.round(sy / 10) * 10);
+          document.getElementById('leftPanel').classList.add('-translate-x-full');
+        });
+        containers[def.category].appendChild(btn);
+      });
+      lucide.createIcons();
+    }
+
+    let powerChart = null;
+    function initChart() {
+      const ctx = document.getElementById('powerChart').getContext('2d');
+      powerChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [
+            { label: 'PV (W)', data: [], borderColor: '#fbbf24', backgroundColor: 'rgba(251, 191, 36, 0.1)', borderWidth: 2, tension: 0.3, pointRadius: 0 },
+            { label: 'Tải (W)', data: [], borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.1)', borderWidth: 2, tension: 0.3, pointRadius: 0 },
+            { label: 'Pin (W)', data: [], borderColor: '#34d399', borderWidth: 1.5, borderDash: [4, 3], tension: 0.3, pointRadius: 0 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: {
+            legend: { labels: { color: '#94a3b8', boxWidth: 10, font: { size: 10 } } }
+          },
+          scales: {
+            x: { ticks: { color: '#64748b', font: { size: 9 }, maxTicksLimit: 5 }, grid: { color: 'rgba(51,65,85,0.3)' } },
+            y: { ticks: { color: '#64748b', font: { size: 9 } }, grid: { color: 'rgba(51,65,85,0.3)' }, beginAtZero: true }
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 5. DEVICE & WIRE MANAGEMENT
+    // =========================================================================
+    function pushHistory() {
+      if (state.isRestoringHistory) return;
+      const snapshot = {
+        devices: JSON.parse(JSON.stringify(state.devices)),
+        wires: JSON.parse(JSON.stringify(state.wires)),
+        selectedDeviceId: state.selectedDeviceId,
+        selectedWireId: state.selectedWireId
+      };
+      state.history.push(snapshot);
+      if (state.history.length > 40) state.history.shift();
+      updateUndoButton();
+    }
+
+    function undoHistory() {
+      if (state.history.length === 0) return;
+      const prev = state.history.pop();
+      state.isRestoringHistory = true;
+      state.devices = prev.devices;
+      state.wires = prev.wires;
+      state.selectedDeviceId = prev.selectedDeviceId;
+      state.selectedWireId = prev.selectedWireId;
+      cancelWiring();
+      wireToolbar.classList.toggle('hidden', !state.selectedWireId);
+      renderDevices();
+      renderInspector();
+      runSimulation();
+      state.isRestoringHistory = false;
+      updateUndoButton();
+      showToast('Đã quay lại bước trước đó');
+    }
+
+    function updateUndoButton() {
+      const btn = document.getElementById('undoBtn');
+      if (btn) btn.disabled = state.history.length === 0;
+    }
+
+    function addDevice(type, x, y, customProps = {}, recordHistory = true) {
+      if (recordHistory) pushHistory();
+      const def = DEVICE_TYPES[type];
+      const id = 'dev_' + (state.nextId++);
+      const device = {
+        id,
+        type,
+        x,
+        y,
+        props: { ...def.defaultProps, ...customProps }
+      };
+      state.devices.push(device);
+      renderDevices();
+      selectDevice(id);
+      runSimulation();
+      return device;
+    }
+
+    function removeDevice(id) {
+      pushHistory();
+      state.devices = state.devices.filter(d => d.id !== id);
+      state.wires = state.wires.filter(w => w.fromDevice !== id && w.toDevice !== id);
+      if (state.selectedDeviceId === id) {
+        state.selectedDeviceId = null;
+        renderInspector();
+      }
+      renderDevices();
+      runSimulation();
+    }
+
+    function addWire(fromDevice, fromTerm, toDevice, toTerm, recordHistory = true) {
+      if (fromDevice === toDevice && fromTerm === toTerm) return;
+      const exists = state.wires.some(w =>
+        (w.fromDevice === fromDevice && w.fromTerm === fromTerm && w.toDevice === toDevice && w.toTerm === toTerm) ||
+        (w.fromDevice === toDevice && w.fromTerm === toTerm && w.toDevice === fromDevice && w.toTerm === fromTerm)
+      );
+      if (exists) return;
+
+      const d1 = state.devices.find(d => d.id === fromDevice);
+      const d2 = state.devices.find(d => d.id === toDevice);
+      const t1 = DEVICE_TYPES[d1.type].terminals.find(t => t.id === fromTerm);
+      const t2 = DEVICE_TYPES[d2.type].terminals.find(t => t.id === toTerm);
+
+      if ((t1.type.startsWith('dc') && t2.type.startsWith('ac')) || (t1.type.startsWith('ac') && t2.type.startsWith('dc'))) {
+        showToast('Lỗi: Không thể đấu trực tiếp điện DC và AC với nhau!');
+        return;
+      }
+
+      if (recordHistory) pushHistory();
+      const id = 'wire_' + (state.nextId++);
+      state.wires.push({ id, fromDevice, fromTerm, toDevice, toTerm, type: t1.type });
+      renderWires();
+      runSimulation();
+    }
+
+    function removeWire(id) {
+      pushHistory();
+      state.wires = state.wires.filter(w => w.id !== id);
+      if (state.selectedWireId === id) {
+        state.selectedWireId = null;
+        wireToolbar.classList.add('hidden');
+      }
+      renderWires();
+      runSimulation();
+    }
+
+    function selectDevice(id) {
+      state.selectedDeviceId = id;
+      state.selectedWireId = null;
+      wireToolbar.classList.add('hidden');
+      document.querySelectorAll('.device-card').forEach(el => {
+        el.classList.toggle('selected', el.dataset.id === id);
+      });
+      renderInspector();
+      renderWires();
+    }
+
+    function selectWire(id) {
+      state.selectedWireId = id;
+      state.selectedDeviceId = null;
+      document.querySelectorAll('.device-card').forEach(el => el.classList.remove('selected'));
+      wireToolbar.classList.remove('hidden');
+      renderInspector();
+      renderWires();
+    }
+
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      document.getElementById('toastText').textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(box._timer);
+      box._timer = setTimeout(() => box.classList.add('hidden'), 3500);
+    }
+
+    // =========================================================================
+    // 6. RENDERING DEVICES & ORTHOGONAL WIRES
+    // =========================================================================
+    function getDeviceBodyHtml(dev) {
+      const p = dev.props;
+      const isActive = state.live.activeDeviceIds.has(dev.id);
+
+      if (dev.type === 'pv') {
+        const totalWp = p.count * p.wpPerPanel;
+        const currentW = Math.round(totalWp * (state.irradiance / 100) * 0.92);
+        const wpPresets = [300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 850, 900, 950, 1000];
+        if (!wpPresets.includes(p.wpPerPanel)) {
+          wpPresets.push(p.wpPerPanel);
+          wpPresets.sort((a, b) => a - b);
+        }
+        return `
+          <div class="bg-slate-950/70 rounded p-2 border border-amber-500/20 text-[11px] space-y-1.5">
+            <div class="flex justify-between items-center gap-1">
+              <span class="text-slate-400 whitespace-nowrap">Số tấm:</span>
+              <div class="flex items-center gap-1">
+                <button data-action="pv-dec" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center text-xs font-bold">-</button>
+                <span class="font-semibold text-amber-300 min-w-[26px] text-center">${p.count}</span>
+                <button data-action="pv-inc" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center text-xs font-bold">+</button>
+              </div>
+            </div>
+            <div class="flex justify-between items-center gap-1">
+              <span class="text-slate-400 whitespace-nowrap">Loại tấm:</span>
+              <div class="flex items-center gap-1">
+                <button data-action="pv-wp-dec" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center text-xs font-bold">-</button>
+                <select data-action="pv-wp-select" class="bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-[10px] font-semibold text-amber-300 focus:outline-none">
+                  ${wpPresets.map(w => `<option value="${w}" ${w === p.wpPerPanel ? 'selected' : ''}>${w}W</option>`).join('')}
+                </select>
+                <button data-action="pv-wp-inc" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center text-xs font-bold">+</button>
+              </div>
+            </div>
+            <div class="flex justify-between"><span class="text-slate-400">Công suất đỉnh:</span><span class="font-semibold text-slate-200">${totalWp} Wp</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Phát hiện tại:</span><span class="font-bold text-amber-400">${isActive ? currentW + ' W' : 'Hở mạch'}</span></div>
+            <div class="grid grid-cols-4 gap-0.5 pt-0.5 opacity-80">
+              ${Array(8).fill('<div class="h-2 bg-sky-900/80 border border-sky-400/30 rounded-[1px]"></div>').join('')}
+            </div>
+          </div>
+        `;
+      }
+      if (dev.type === 'battery') {
+        const barColor = p.soc > 50 ? 'bg-emerald-400' : p.soc > 20 ? 'bg-amber-400' : 'bg-rose-500';
+        return `
+          <div class="bg-slate-950/70 rounded p-2 border border-emerald-500/20 text-[11px] space-y-1.5">
+            <div class="flex justify-between items-center">
+              <span class="text-slate-400">Dung lượng:</span>
+              <span class="font-bold text-emerald-300">${p.soc.toFixed(1)}% (${p.capacityKwh}kWh)</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div class="h-full ${barColor} transition-all duration-300" style="width: ${p.soc}%"></div>
+            </div>
+            <div class="text-[10px] text-center font-medium ${isActive ? 'text-emerald-300' : 'text-slate-500'}">
+              ${isActive ? (state.live.batW > 5 ? 'Đang SẠC: +' + Math.round(state.live.batW) + 'W' : state.live.batW < -5 ? 'Đang XẢ: ' + Math.round(Math.abs(state.live.batW)) + 'W' : 'Chờ (Standby)') : 'Chưa kết nối'}
+            </div>
+          </div>
+        `;
+      }
+      if (dev.type === 'grid') {
+        return `
+          <div class="bg-slate-950/70 rounded p-2 border border-rose-500/20 text-[11px] space-y-1">
+            <div class="flex justify-between"><span class="text-slate-400">Điện áp:</span><span class="font-semibold text-rose-300">${p.enabled ? '220V / 50Hz' : 'Mất điện'}</span></div>
+            <button data-action="toggle-grid" class="w-full mt-1 py-1 rounded text-[10px] font-semibold border ${p.enabled ? 'bg-rose-500/20 border-rose-500/40 text-rose-300' : 'bg-slate-800 border-slate-700 text-slate-400'}">
+              ${p.enabled ? '⚡ Lưới đang CÓ điện' : '✖ Giả lập Cúp điện'}
+            </button>
+          </div>
+        `;
+      }
+      if (dev.type === 'cb_dc' || dev.type === 'cb_ac') {
+        const isOn = p.closed && !p.tripped;
+        return `
+          <div class="flex flex-col items-center py-1 space-y-1.5">
+            <button data-action="toggle-cb" class="w-24 h-9 rounded-md border-2 font-bold text-xs flex items-center justify-center gap-1 transition shadow-inner ${
+              p.tripped
+                ? 'bg-rose-900/60 border-rose-500 text-rose-200 animate-pulse'
+                : isOn
+                ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
+                : 'bg-slate-800 border-slate-600 text-slate-400'
+            }">
+              <span>${p.tripped ? 'TRIP (Ngắn mạch)' : isOn ? 'ON (Đóng)' : 'OFF (Ngắt)'}</span>
+            </button>
+            <span class="text-[10px] text-slate-400">Định mức: ${p.maxAmps}A</span>
+          </div>
+        `;
+      }
+      if (dev.type === 'inverter') {
+        const loadPct = Math.min(120, Math.round((state.live.loadW / p.maxPowerW) * 100));
+        return `
+          <div class="bg-slate-950/90 rounded-lg p-2 border ${p.overloaded ? 'border-rose-500 animate-pulse' : 'border-indigo-500/30'} text-[11px] space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-semibold">${p.priority}</span>
+              <button data-action="toggle-inv" class="px-2 py-0.5 rounded text-[10px] font-bold ${p.on ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400 border border-slate-700'}">
+                ${p.on ? 'BẬT' : 'TẮT'}
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-1 text-[10px] bg-slate-900/90 p-1.5 rounded border border-slate-800 font-mono">
+              <div>PV: <span class="text-amber-300">${Math.round(state.live.pvW)}W</span></div>
+              <div>Tải: <span class="text-sky-300">${Math.round(state.live.loadW)}W</span></div>
+              <div>Pin: <span class="text-emerald-300">${Math.round(state.live.batW)}W</span></div>
+              <div>Lưới: <span class="text-rose-300">${Math.round(state.live.gridW)}W</span></div>
+            </div>
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="text-slate-400">Công suất tải:</span>
+              <span class="${p.overloaded ? 'text-rose-400 font-bold' : 'text-slate-300'}">${loadPct}% / ${p.maxPowerW}W</span>
+            </div>
+          </div>
+        `;
+      }
+      if (dev.type === 'clamp_3633td') {
+        const m = measureClampAtDevice(dev);
+        const dispA = p.hold ? p.heldAmps : m.amps;
+        const dispV = p.hold ? p.heldVolts : m.volts;
+        const dispW = p.hold ? p.heldWatts : m.watts;
+        const modeLabel = m.wireCount > 0 ? (p.mode === 'AUTO' ? m.kind : p.mode) : 'CHỜ';
+        return `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between gap-1">
+              <div class="w-8 h-3.5 rounded-t-full border-[3px] border-b-0 ${m.wireCount > 0 ? 'border-cyan-400 shadow-[0_0_6px_#22d3ee]' : 'border-slate-500'}"></div>
+              <span class="text-[9px] font-semibold px-1.5 py-0.5 rounded ${m.wireCount > 0 ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'bg-slate-800 text-slate-400'}">Kẹp: ${m.wireCount} dây</span>
+            </div>
+            <div class="bg-emerald-950/90 border border-emerald-700/70 rounded px-1.5 py-1 font-mono text-right shadow-inner">
+              <div class="flex justify-between items-center text-[8px] text-emerald-400/80">
+                <span>${modeLabel}${p.hold ? ' H' : ''}</span>
+                <span>3633TD</span>
+              </div>
+              <div class="text-sm font-bold text-emerald-300 leading-tight">${m.shorted ? 'SHORT!' : dispA.toFixed(2) + ' A'}</div>
+              <div class="text-[9px] text-emerald-400/90">${dispV}V | ${Math.round(dispW)}W</div>
+            </div>
+            <div class="flex gap-1">
+              <button data-action="clamp-mode" class="flex-1 py-0.5 rounded text-[9px] font-semibold bg-slate-800 border border-slate-700 text-cyan-300 hover:bg-slate-700">${p.mode}</button>
+              <button data-action="clamp-hold" class="px-1.5 py-0.5 rounded text-[9px] font-semibold border ${p.hold ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'bg-slate-800 border-slate-700 text-slate-300'}">H</button>
+            </div>
+          </div>
+        `;
+      }
+      const powered = isActive && p.on;
+      let visualBadge = '';
+      if (dev.type === 'load_fan') {
+        visualBadge = `<i data-lucide="fan" class="w-6 h-6 ${powered ? 'text-teal-300 fan-spinning' : 'text-slate-600'}"></i>`;
+      } else if (dev.type === 'load_light') {
+        visualBadge = `<i data-lucide="lightbulb" class="w-6 h-6 ${powered ? 'text-yellow-300 drop-shadow-[0_0_8px_rgba(253,224,71,0.85)]' : 'text-slate-600'}"></i>`;
+      } else if (dev.type === 'load_tv') {
+        visualBadge = `<i data-lucide="tv" class="w-6 h-6 ${powered ? 'text-purple-300 drop-shadow-[0_0_6px_rgba(216,180,254,0.7)]' : 'text-slate-600'}"></i>`;
+      } else if (dev.type === 'load_fridge') {
+        visualBadge = `<i data-lucide="refrigerator" class="w-6 h-6 ${powered ? 'text-cyan-300' : 'text-slate-600'}"></i>`;
+      } else if (dev.type === 'load_ac') {
+        visualBadge = `<i data-lucide="wind" class="w-6 h-6 ${powered ? 'text-sky-300 animate-pulse' : 'text-slate-600'}"></i>`;
+      }
+
+      return `
+        <div class="flex items-center justify-between gap-2 bg-slate-950/60 rounded p-2 border border-slate-800">
+          <div class="flex items-center gap-2">
+            ${visualBadge}
+            <div>
+              <div class="text-xs font-bold ${powered ? 'text-emerald-300' : 'text-slate-400'}">${powered ? p.watts + ' W' : '0 W'}</div>
+              <div class="text-[10px] text-slate-500">${powered ? 'Đang chạy' : p.on ? 'Không có điện' : 'Đang tắt'}</div>
+            </div>
+          </div>
+          <button data-action="toggle-load" class="px-2 py-1 rounded text-[10px] font-bold border ${p.on ? 'bg-sky-500/20 border-sky-400/50 text-sky-300' : 'bg-slate-800 border-slate-700 text-slate-400'}">
+            ${p.on ? 'ON' : 'OFF'}
+          </button>
+        </div>
+      `;
+    }
+
+    function renderDevices() {
+      devicesLayer.innerHTML = '';
+      state.devices.forEach(dev => {
+        const def = DEVICE_TYPES[dev.type];
+        const card = document.createElement('div');
+        card.className = `device-card rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-md p-2.5 ${state.selectedDeviceId === dev.id ? 'selected' : ''}`;
+        card.style.left = dev.x + 'px';
+        card.style.top = dev.y + 'px';
+        card.style.width = def.width + 'px';
+        card.dataset.id = dev.id;
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-1.5 mb-2 pb-1.5 border-b border-slate-800">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <i data-lucide="${def.icon}" class="w-3.5 h-3.5 text-${def.color}-400 shrink-0"></i>
+              <span class="text-[11px] font-bold text-slate-200 truncate">${def.shortName}</span>
+            </div>
+            <span class="w-2 h-2 rounded-full ${state.live.activeDeviceIds.has(dev.id) ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-slate-600'}"></span>
+          </div>
+          <div class="device-body">${getDeviceBodyHtml(dev)}</div>
+        `;
+
+        def.terminals.forEach(t => {
+          const termEl = document.createElement('div');
+          termEl.className = 'terminal-dot border-2 border-slate-950';
+          termEl.style.backgroundColor = TERMINAL_COLORS[t.type];
+          termEl.style.position = 'absolute';
+          termEl.dataset.deviceId = dev.id;
+          termEl.dataset.termId = t.id;
+          termEl.dataset.termType = t.type;
+          termEl.dataset.side = t.side;
+          termEl.title = `${t.label} (Ấn để chọn nối dây)`;
+
+          if (t.side === 'top') {
+            termEl.style.top = '-7.5px';
+            termEl.style.left = `calc(${t.offset * 100}% - 7.5px)`;
+          } else if (t.side === 'bottom') {
+            termEl.style.bottom = '-7.5px';
+            termEl.style.left = `calc(${t.offset * 100}% - 7.5px)`;
+          } else if (t.side === 'left') {
+            termEl.style.left = '-7.5px';
+            termEl.style.top = `calc(${t.offset * 100}% - 7.5px)`;
+          } else if (t.side === 'right') {
+            termEl.style.right = '-7.5px';
+            termEl.style.top = `calc(${t.offset * 100}% - 7.5px)`;
+          }
+
+          const lbl = document.createElement('span');
+          lbl.className = 'text-[9px] font-mono font-bold text-slate-300 bg-slate-950/90 px-1 rounded pointer-events-none absolute whitespace-nowrap';
+          lbl.textContent = t.label;
+          if (t.side === 'top') { lbl.style.bottom = '15px'; lbl.style.left = '50%'; lbl.style.transform = 'translateX(-50%)'; }
+          if (t.side === 'bottom') { lbl.style.top = '15px'; lbl.style.left = '50%'; lbl.style.transform = 'translateX(-50%)'; }
+          if (t.side === 'left') { lbl.style.right = '16px'; lbl.style.top = '-2px'; }
+          if (t.side === 'right') { lbl.style.left = '16px'; lbl.style.top = '-2px'; }
+          termEl.appendChild(lbl);
+
+          termEl.addEventListener('pointerdown', e => {
+            e.stopPropagation();
+          });
+          termEl.addEventListener('click', e => {
+            e.stopPropagation();
+            handleTerminalClick(dev.id, t.id, t.type, t.side, termEl);
+          });
+
+          card.appendChild(termEl);
+        });
+
+        card.addEventListener('click', e => {
+          const btn = e.target.closest('button[data-action]');
+          if (!btn) return;
+          e.stopPropagation();
+          const act = btn.dataset.action;
+          pushHistory();
+          if (act === 'toggle-cb') {
+            if (dev.props.tripped) {
+              dev.props.tripped = false;
+              dev.props.closed = true;
+            } else {
+              dev.props.closed = !dev.props.closed;
+            }
+          } else if (act === 'toggle-load') {
+            dev.props.on = !dev.props.on;
+          } else if (act === 'toggle-inv') {
+            dev.props.on = !dev.props.on;
+            if (dev.props.on) dev.props.overloaded = false;
+          } else if (act === 'toggle-grid') {
+            dev.props.enabled = !dev.props.enabled;
+          } else if (act === 'clamp-mode') {
+            const modes = ['AUTO', 'AC', 'DC'];
+            dev.props.mode = modes[(modes.indexOf(dev.props.mode) + 1) % modes.length];
+          } else if (act === 'clamp-hold') {
+            if (!dev.props.hold) {
+              const m = measureClampAtDevice(dev);
+              dev.props.heldAmps = m.amps;
+              dev.props.heldVolts = m.volts;
+              dev.props.heldWatts = m.watts;
+            }
+            dev.props.hold = !dev.props.hold;
+          } else if (act === 'pv-dec') {
+            dev.props.count = Math.max(1, dev.props.count - 1);
+          } else if (act === 'pv-inc') {
+            dev.props.count = dev.props.count + 1;
+          } else if (act === 'pv-wp-dec') {
+            dev.props.wpPerPanel = Math.max(300, dev.props.wpPerPanel - 50);
+          } else if (act === 'pv-wp-inc') {
+            dev.props.wpPerPanel = Math.min(1000, dev.props.wpPerPanel + 50);
+          }
+          runSimulation();
+          renderDevices();
+          if (state.selectedDeviceId === dev.id) renderInspector();
+        });
+
+        card.addEventListener('change', e => {
+          const sel = e.target.closest('select[data-action="pv-wp-select"]');
+          if (!sel) return;
+          e.stopPropagation();
+          pushHistory();
+          dev.props.wpPerPanel = Math.max(300, Math.min(1000, parseInt(sel.value, 10) || 550));
+          runSimulation();
+          renderDevices();
+          if (state.selectedDeviceId === dev.id) renderInspector();
+        });
+
+        card.addEventListener('pointerdown', e => {
+          if (e.target.closest('button[data-action]') || e.target.closest('select[data-action]') || e.target.closest('.terminal-dot')) return;
+          e.stopPropagation();
+          if (state.selectedDeviceId !== dev.id) {
+            selectDevice(dev.id);
+            return;
+          }
+          const pt = getStagePoint(e.clientX, e.clientY);
+          state.draggingDevice = dev;
+          state.dragStartPos = { x: dev.x, y: dev.y };
+          state.dragOffset = { x: pt.x - dev.x, y: pt.y - dev.y };
+          card.setPointerCapture(e.pointerId);
+        });
+
+        card.addEventListener('pointermove', e => {
+          if (state.draggingDevice && state.draggingDevice.id === dev.id) {
+            const pt = getStagePoint(e.clientX, e.clientY);
+            let nx = Math.round((pt.x - state.dragOffset.x) / 5) * 5;
+            let ny = Math.round((pt.y - state.dragOffset.y) / 5) * 5;
+            dev.x = nx;
+            dev.y = ny;
+            card.style.left = dev.x + 'px';
+            card.style.top = dev.y + 'px';
+
+            // Magnetic snap to connected terminals within 8px for perfectly straight wires
+            for (const w of state.wires) {
+              const isFrom = w.fromDevice === dev.id;
+              const isTo = w.toDevice === dev.id;
+              if (!isFrom && !isTo) continue;
+              const myTerm = isFrom ? w.fromTerm : w.toTerm;
+              const otherDev = isFrom ? w.toDevice : w.fromDevice;
+              const otherTerm = isFrom ? w.toTerm : w.fromTerm;
+              const pMe = getTerminalInfo(dev.id, myTerm);
+              const pOther = getTerminalInfo(otherDev, otherTerm);
+              if ((pMe.side === 'left' || pMe.side === 'right') && Math.abs(pMe.y - pOther.y) <= 8) {
+                dev.y += (pOther.y - pMe.y);
+                card.style.top = dev.y + 'px';
+                break;
+              }
+              if ((pMe.side === 'top' || pMe.side === 'bottom') && Math.abs(pMe.x - pOther.x) <= 8) {
+                dev.x += (pOther.x - pMe.x);
+                card.style.left = dev.x + 'px';
+                break;
+              }
+            }
+            scheduleRenderWires();
+          }
+        });
+
+        card.addEventListener('pointerup', () => {
+          if (state.draggingDevice && state.draggingDevice.id === dev.id) {
+            if (state.dragStartPos && (state.dragStartPos.x !== dev.x || state.dragStartPos.y !== dev.y)) {
+              const curX = dev.x, curY = dev.y;
+              dev.x = state.dragStartPos.x; dev.y = state.dragStartPos.y;
+              pushHistory();
+              dev.x = curX; dev.y = curY;
+            }
+            state.draggingDevice = null;
+            state.dragStartPos = null;
+          }
+        });
+
+        devicesLayer.appendChild(card);
+      });
+
+      lucide.createIcons();
+      // Cache card dimensions once after render to avoid layout thrashing during wire/drag updates
+      state.devices.forEach(dev => {
+        const card = devicesLayer.querySelector(`.device-card[data-id="${dev.id}"]`);
+        if (card) {
+          dev._w = card.offsetWidth || DEVICE_TYPES[dev.type].width;
+          dev._h = card.offsetHeight || 120;
+        }
+      });
+      renderWires();
+    }
+
+    function getTerminalInfo(deviceId, termId) {
+      const dev = state.devices.find(d => d.id === deviceId);
+      if (!dev) return { x: 0, y: 0, side: 'right' };
+      const def = DEVICE_TYPES[dev.type];
+      const term = def.terminals.find(t => t.id === termId);
+      if (!term) return { x: dev.x, y: dev.y, side: 'right' };
+      const w = dev._w || def.width;
+      const h = dev._h || 120;
+      let x = dev.x;
+      let y = dev.y;
+      if (term.side === 'top') { x += w * term.offset; y += 0; }
+      else if (term.side === 'bottom') { x += w * term.offset; y += h; }
+      else if (term.side === 'left') { x += 0; y += h * term.offset; }
+      else { x += w; y += h * term.offset; }
+      return { x, y, side: term.side };
+    }
+
+    // Orthogonal (90-degree square-bend) wire geometry with optional bendOffset
+    function computeOrthogonalWire(p1, p2, side1 = 'right', side2 = 'left', bendOffset = 0) {
+      const stub = 22;
+      const dir = s => s === 'top' ? { x: 0, y: -1 }
+                   : s === 'bottom' ? { x: 0, y: 1 }
+                   : s === 'left' ? { x: -1, y: 0 }
+                   : { x: 1, y: 0 };
+
+      const d1 = dir(side1);
+      const d2 = dir(side2);
+      const s1 = { x: p1.x + d1.x * stub, y: p1.y + d1.y * stub };
+      const s2 = { x: p2.x + d2.x * stub, y: p2.y + d2.y * stub };
+
+      const pts = [p1, s1];
+      const isHoriz1 = (side1 === 'left' || side1 === 'right');
+      const isHoriz2 = (side2 === 'left' || side2 === 'right');
+      let handle = { x: (s1.x + s2.x) / 2, y: (s1.y + s2.y) / 2 };
+      let dragAxis = 'both';
+
+      if (isHoriz1 && isHoriz2) {
+        if ((d1.x > 0 && s2.x >= s1.x) || (d1.x < 0 && s2.x <= s1.x)) {
+          if (Math.abs(p1.y - p2.y) <= 4 && bendOffset === 0) {
+            const avgY = Math.round((p1.y + p2.y) / 2);
+            const ptsStraight = [{ x: p1.x, y: avgY }, { x: p2.x, y: avgY }];
+            const dStraight = `M ${Math.round(p1.x)} ${avgY} L ${Math.round(p2.x)} ${avgY}`;
+            return { d: dStraight, pts: ptsStraight, handle: { x: (p1.x + p2.x) / 2, y: avgY }, dragAxis: 'x' };
+          }
+          const midX = (s1.x + s2.x) / 2 + bendOffset;
+          pts.push({ x: midX, y: s1.y }, { x: midX, y: s2.y });
+          handle = { x: midX, y: (s1.y + s2.y) / 2 };
+          dragAxis = 'x';
+        } else {
+          const midY = (s1.y + s2.y) / 2 + bendOffset;
+          pts.push({ x: s1.x, y: midY }, { x: s2.x, y: midY });
+          handle = { x: (s1.x + s2.x) / 2, y: midY };
+          dragAxis = 'y';
+        }
+      } else if (!isHoriz1 && !isHoriz2) {
+        if ((d1.y > 0 && s2.y >= s1.y) || (d1.y < 0 && s2.y <= s1.y)) {
+          if (Math.abs(p1.x - p2.x) <= 4 && bendOffset === 0) {
+            const avgX = Math.round((p1.x + p2.x) / 2);
+            const ptsStraight = [{ x: avgX, y: p1.y }, { x: avgX, y: p2.y }];
+            const dStraight = `M ${avgX} ${Math.round(p1.y)} L ${avgX} ${Math.round(p2.y)}`;
+            return { d: dStraight, pts: ptsStraight, handle: { x: avgX, y: (p1.y + p2.y) / 2 }, dragAxis: 'y' };
+          }
+          const midY = (s1.y + s2.y) / 2 + bendOffset;
+          pts.push({ x: s1.x, y: midY }, { x: s2.x, y: midY });
+          handle = { x: (s1.x + s2.x) / 2, y: midY };
+          dragAxis = 'y';
+        } else {
+          const midX = (s1.x + s2.x) / 2 + bendOffset;
+          pts.push({ x: midX, y: s1.y }, { x: midX, y: s2.y });
+          handle = { x: midX, y: (s1.y + s2.y) / 2 };
+          dragAxis = 'x';
+        }
+      } else if (isHoriz1 && !isHoriz2) {
+        const corner = { x: s2.x + bendOffset, y: s1.y };
+        pts.push(corner, { x: corner.x, y: s2.y });
+        handle = { x: corner.x, y: (s1.y + s2.y) / 2 };
+        dragAxis = 'x';
+      } else {
+        const corner = { x: s1.x, y: s2.y + bendOffset };
+        pts.push(corner, { x: s2.x, y: corner.y });
+        handle = { x: (s1.x + s2.x) / 2, y: corner.y };
+        dragAxis = 'y';
+      }
+
+      pts.push(s2, p2);
+      const d = pts.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${Math.round(pt.x)} ${Math.round(pt.y)}`).join(' ');
+      return { d, pts, handle, dragAxis };
+    }
+
+    function makeOrthogonalPath(p1, p2, side1 = 'right', side2 = 'left', bendOffset = 0) {
+      return computeOrthogonalWire(p1, p2, side1, side2, bendOffset).d;
+    }
+
+    let wireRafId = null;
+    function scheduleRenderWires() {
+      if (wireRafId !== null) return;
+      wireRafId = requestAnimationFrame(() => {
+        wireRafId = null;
+        renderWires();
+      });
+    }
+
+    function renderWires() {
+      wiresGroup.innerHTML = '';
+      state.wires.forEach(w => {
+        const p1 = getTerminalInfo(w.fromDevice, w.fromTerm);
+        const p2 = getTerminalInfo(w.toDevice, w.toTerm);
+        const geom = computeOrthogonalWire(p1, p2, p1.side, p2.side, w.bendOffset || 0);
+        w._pts = geom.pts;
+        // Precompute segment cumulative lengths for 60fps Canvas current animation
+        let total = 0;
+        const segs = [];
+        for (let i = 0; i < geom.pts.length - 1; i++) {
+          const a = geom.pts[i], b = geom.pts[i + 1];
+          const len = Math.hypot(b.x - a.x, b.y - a.y);
+          if (len > 0) {
+            segs.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, len, start: total });
+            total += len;
+          }
+        }
+        w._segs = segs;
+        w._totalLen = total;
+
+        const hitPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        hitPath.setAttribute('d', geom.d);
+        hitPath.setAttribute('fill', 'none');
+        hitPath.setAttribute('stroke', 'transparent');
+        hitPath.setAttribute('stroke-width', '26');
+        hitPath.style.pointerEvents = 'stroke';
+        hitPath.style.cursor = geom.dragAxis === 'x' ? 'ew-resize' : 'ns-resize';
+        hitPath.addEventListener('pointerdown', e => {
+          e.stopPropagation();
+          selectWire(w.id);
+          state.draggingWire = { wire: w, axis: geom.dragAxis };
+          state.wireDragStartOffset = w.bendOffset || 0;
+          state.wireDragStartPt = getStagePoint(e.clientX, e.clientY);
+        });
+        hitPath.addEventListener('click', e => {
+          e.stopPropagation();
+          selectWire(w.id);
+        });
+        wiresGroup.appendChild(hitPath);
+      });
+    }
+
+    // 60-120 FPS Canvas Renderer for Blueprint Grid + Wires + AC (alternating) & DC (unidirectional + -> -) Current Flow
+    function getPointAtDist(w, dist) {
+      const segs = w._segs;
+      if (!segs || segs.length === 0) return null;
+      const d = Math.max(0, Math.min(w._totalLen, dist));
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        if (d <= s.start + s.len || i === segs.length - 1) {
+          const t = s.len > 0 ? (d - s.start) / s.len : 0;
+          return { x: s.x1 + (s.x2 - s.x1) * t, y: s.y1 + (s.y2 - s.y1) * t };
+        }
+      }
+      return null;
+    }
+
+    function drawFlowFrame(nowMs) {
+      if (canvasCssW > 0 && canvasCssH > 0) {
+        const ctx = flowCtx;
+        ctx.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
+        // 1. Background
+        ctx.fillStyle = '#0b1120';
+        ctx.fillRect(0, 0, canvasCssW, canvasCssH);
+
+        // 2. Infinite Blueprint Grid
+        const z = state.zoom;
+        const small = 20 * z;
+        const large = 100 * z;
+        if (small >= 6) {
+          ctx.beginPath();
+          ctx.strokeStyle = 'rgba(51, 65, 85, 0.25)';
+          ctx.lineWidth = 1;
+          const ox = ((state.panX % small) + small) % small;
+          const oy = ((state.panY % small) + small) % small;
+          for (let x = ox; x < canvasCssW; x += small) { ctx.moveTo(x, 0); ctx.lineTo(x, canvasCssH); }
+          for (let y = oy; y < canvasCssH; y += small) { ctx.moveTo(0, y); ctx.lineTo(canvasCssW, y); }
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+        ctx.lineWidth = 1;
+        const oxL = ((state.panX % large) + large) % large;
+        const oyL = ((state.panY % large) + large) % large;
+        for (let x = oxL; x < canvasCssW; x += large) { ctx.moveTo(x, 0); ctx.lineTo(x, canvasCssH); }
+        for (let y = oyL; y < canvasCssH; y += large) { ctx.moveTo(0, y); ctx.lineTo(canvasCssW, y); }
+        ctx.stroke();
+
+        // 3. World Transform for Wires & Current Particles
+        ctx.setTransform(canvasDpr * z, 0, 0, canvasDpr * z, canvasDpr * state.panX, canvasDpr * state.panY);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        const tSec = nowMs * 0.001;
+        for (let wi = 0; wi < state.wires.length; wi++) {
+          const w = state.wires[wi];
+          const pts = w._pts;
+          if (!pts || pts.length < 2) continue;
+
+          const isSelected = state.selectedWireId === w.id;
+          const isShorted = state.live.shortedWireIds.has(w.id);
+          const flow = state.live.wireFlows.get(w.id);
+          const baseColor = TERMINAL_COLORS[w.type] || '#94a3b8';
+
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+
+          if (isShorted) {
+            const flash = Math.sin(tSec * 14) > 0;
+            ctx.strokeStyle = flash ? '#ef4444' : '#fef08a';
+            ctx.lineWidth = flash ? 5 : 6;
+            ctx.globalAlpha = 1;
+            ctx.stroke();
+            continue;
+          }
+
+          if (isSelected) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 5.5;
+            ctx.globalAlpha = 0.95;
+            ctx.stroke();
+          }
+
+          ctx.strokeStyle = baseColor;
+          ctx.lineWidth = isSelected ? 3.2 : 3;
+          ctx.globalAlpha = (flow && flow.active) || isSelected ? 0.92 : 0.48;
+          ctx.stroke();
+
+          // 4. Current Flow Particles
+          if (flow && flow.active && w._totalLen > 6) {
+            const isAcWire = w.type === 'ac_l' || w.type === 'ac_n';
+            const spacing = 22;
+            const total = w._totalLen;
+
+            if (isAcWire) {
+              // AC: Alternating Current oscillates back and forth continuously!
+              const osc = Math.sin(tSec * 7.5) * 14;
+              const phase = ((osc % spacing) + spacing) % spacing;
+              ctx.fillStyle = w.type === 'ac_l' ? '#e0f2fe' : '#7dd3fc';
+              ctx.globalAlpha = 0.95;
+              for (let d = phase; d <= total; d += spacing) {
+                const pt = getPointAtDist(w, d);
+                if (pt) {
+                  ctx.beginPath();
+                  ctx.arc(pt.x, pt.y, 2.6, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              }
+            } else {
+              // DC: Direct Current flows strictly in 1 direction (+ -> -)
+              const speedPx = 38 + Math.min(flow.power || 500, 5000) * 0.012;
+              const rawOff = (tSec * speedPx) % spacing;
+              const phase = flow.reverse ? (spacing - rawOff) % spacing : rawOff;
+              ctx.fillStyle = flow.kind === 'bat_charge' ? '#6ee7b7' : '#fef08a';
+              ctx.globalAlpha = 0.98;
+              for (let d = phase; d <= total; d += spacing) {
+                const pt = getPointAtDist(w, d);
+                if (pt) {
+                  ctx.beginPath();
+                  ctx.arc(pt.x, pt.y, 2.7, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              }
+            }
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+      requestAnimationFrame(drawFlowFrame);
+    }
+    requestAnimationFrame(drawFlowFrame);
+
+    // =========================================================================
+    // 7. CLICK-TO-CONNECT WIRING HANDLERS (NO DRAG REQUIRED)
+    // =========================================================================
+    function cancelWiring() {
+      state.wiringFrom = null;
+      state.snapTarget = null;
+      tempWire.classList.add('hidden');
+      document.querySelectorAll('.terminal-dot.wiring-source, .terminal-dot.snap-target').forEach(el => {
+        el.classList.remove('wiring-source', 'snap-target');
+      });
+    }
+
+    function handleTerminalClick(deviceId, termId, termType, side, termEl) {
+      if (!state.wiringFrom) {
+        const p1 = getTerminalInfo(deviceId, termId);
+        state.wiringFrom = { deviceId, termId, termType, side, p1 };
+        termEl.classList.add('wiring-source');
+        tempWire.setAttribute('stroke', TERMINAL_COLORS[termType] || '#38bdf8');
+        tempWire.setAttribute('d', makeOrthogonalPath(p1, p1, side, 'left'));
+        tempWire.classList.remove('hidden');
+      } else if (state.wiringFrom.deviceId === deviceId && state.wiringFrom.termId === termId) {
+        cancelWiring();
+      } else {
+        const fromDev = state.wiringFrom.deviceId;
+        const fromTerm = state.wiringFrom.termId;
+        cancelWiring();
+        addWire(fromDev, fromTerm, deviceId, termId);
+      }
+    }
+
+    window.addEventListener('pointermove', e => {
+      if (!state.wiringFrom) return;
+      const p2 = getStagePoint(e.clientX, e.clientY);
+
+      let closest = null;
+      let minDist = 24;
+      document.querySelectorAll('.terminal-dot').forEach(el => {
+        el.classList.remove('snap-target');
+        if (el.dataset.deviceId === state.wiringFrom.deviceId && el.dataset.termId === state.wiringFrom.termId) return;
+        const tInfo = getTerminalInfo(el.dataset.deviceId, el.dataset.termId);
+        const dist = Math.hypot(tInfo.x - p2.x, tInfo.y - p2.y);
+        if (dist < minDist) {
+          minDist = dist;
+          closest = { el, info: tInfo };
+        }
+      });
+
+      if (closest) {
+        closest.el.classList.add('snap-target');
+        tempWire.setAttribute('d', makeOrthogonalPath(state.wiringFrom.p1, closest.info, state.wiringFrom.side, closest.info.side));
+      } else {
+        const guessSide = Math.abs(p2.x - state.wiringFrom.p1.x) > Math.abs(p2.y - state.wiringFrom.p1.y)
+          ? (p2.x > state.wiringFrom.p1.x ? 'left' : 'right')
+          : (p2.y > state.wiringFrom.p1.y ? 'top' : 'bottom');
+        tempWire.setAttribute('d', makeOrthogonalPath(state.wiringFrom.p1, p2, state.wiringFrom.side, guessSide));
+      }
+    });
+
+    // =========================================================================
+    // 8. CIRCUIT SOLVER + SHORT CIRCUIT DETECTION
+    // =========================================================================
+    function findReachableTerminals(startDevId, startTermId, allowedCbType) {
+      const visited = new Map();
+      const queue = [{ devId: startDevId, termId: startTermId, pathWires: [] }];
+      visited.set(startDevId + ':' + startTermId, []);
+
+      while (queue.length > 0) {
+        const curr = queue.shift();
+        const currDev = state.devices.find(d => d.id === curr.devId);
+        if (!currDev) continue;
+
+        if (currDev.type === allowedCbType && currDev.props.closed && !currDev.props.tripped) {
+          const pairs = allowedCbType === 'cb_dc'
+            ? [['in_pos', 'out_pos'], ['out_pos', 'in_pos'], ['in_neg', 'out_neg'], ['out_neg', 'in_neg']]
+            : [['in_l', 'out_l'], ['out_l', 'in_l'], ['in_n', 'out_n'], ['out_n', 'in_n']];
+          for (const [a, b] of pairs) {
+            const key = curr.devId + ':' + b;
+            if (curr.termId === a && !visited.has(key)) {
+              visited.set(key, curr.pathWires);
+              queue.push({ devId: curr.devId, termId: b, pathWires: curr.pathWires });
+            }
+          }
+        }
+
+        for (const w of state.wires) {
+          let nextDev = null, nextTerm = null;
+          if (w.fromDevice === curr.devId && w.fromTerm === curr.termId) {
+            nextDev = w.toDevice; nextTerm = w.toTerm;
+          } else if (w.toDevice === curr.devId && w.toTerm === curr.termId) {
+            nextDev = w.fromDevice; nextTerm = w.fromTerm;
+          }
+          if (nextDev) {
+            const key = nextDev + ':' + nextTerm;
+            if (!visited.has(key)) {
+              const nextPath = [...curr.pathWires, { wire: w, reverse: w.toDevice === curr.devId }];
+              visited.set(key, nextPath);
+              queue.push({ devId: nextDev, termId: nextTerm, pathWires: nextPath });
+            }
+          }
+        }
+      }
+      return visited;
+    }
+
+    function detectShortCircuits() {
+      const shortedWires = new Set();
+      let shortDesc = null;
+
+      // 1. Direct polarity mismatch wires (e.g. dc_pos <-> dc_neg or ac_l <-> ac_n)
+      state.wires.forEach(w => {
+        const d1 = state.devices.find(d => d.id === w.fromDevice);
+        const d2 = state.devices.find(d => d.id === w.toDevice);
+        if (!d1 || !d2) return;
+        const t1 = DEVICE_TYPES[d1.type].terminals.find(t => t.id === w.fromTerm);
+        const t2 = DEVICE_TYPES[d2.type].terminals.find(t => t.id === w.toTerm);
+        if (t1 && t2 && t1.type !== t2.type) {
+          shortedWires.add(w.id);
+          shortDesc = `Đấu chập cực (${t1.label} nối với ${t2.label})`;
+        }
+      });
+
+      // 2. Indirect short-circuit checks on Sources & Inverter
+      const checkPairs = [
+        { type: 'pv', a: 'pv_pos', b: 'pv_neg', cb: 'cb_dc', label: 'Ngắn mạch giàn Pin PV (PV+ chập PV-)' },
+        { type: 'battery', a: 'bat_pos', b: 'bat_neg', cb: 'cb_dc', label: 'Ngắn mạch Pin Lưu Trữ (BAT+ chập BAT-)' },
+        { type: 'grid', a: 'grid_l', b: 'grid_n', cb: 'cb_ac', label: 'Ngắn mạch Điện Lưới (L chập N)' },
+        { type: 'inverter', a: 'ac_out_l', b: 'ac_out_n', cb: 'cb_ac', label: 'Ngắn mạch ngõ ra AC Inverter (L chập N)' }
+      ];
+
+      checkPairs.forEach(pair => {
+        state.devices.filter(d => d.type === pair.type).forEach(dev => {
+          const reach = findReachableTerminals(dev.id, pair.a, pair.cb);
+          const targetKey = dev.id + ':' + pair.b;
+          if (reach.has(targetKey)) {
+            shortDesc = pair.label;
+            reach.get(targetKey).forEach(item => shortedWires.add(item.wire.id));
+            // Trip any CBs involved in this shorted loop
+            reach.get(targetKey).forEach(item => {
+              [item.wire.fromDevice, item.wire.toDevice].forEach(id => {
+                const cb = state.devices.find(d => d.id === id && (d.type === 'cb_dc' || d.type === 'cb_ac'));
+                if (cb && cb.props.closed) {
+                  cb.props.tripped = true;
+                  cb.props.closed = false;
+                }
+              });
+            });
+          }
+        });
+      });
+
+      return { shortedWires, shortDesc };
+    }
+
+    function findAllConnectedLoadsFromSource(sourceId, termL, termN) {
+      const loads = [];
+      const reachL = findReachableTerminals(sourceId, termL, 'cb_ac');
+      const reachN = findReachableTerminals(sourceId, termN, 'cb_ac');
+      state.devices.filter(d => d.type.startsWith('load_')).forEach(loadDev => {
+        if (reachL.has(loadDev.id + ':l') && reachN.has(loadDev.id + ':n')) {
+          loads.push({
+            device: loadDev,
+            wiresL: reachL.get(loadDev.id + ':l'),
+            wiresN: reachN.get(loadDev.id + ':n')
+          });
+        }
+      });
+      return loads;
+    }
+
+    function findAllConnectedLoads(invId) {
+      return findAllConnectedLoadsFromSource(invId, 'ac_out_l', 'ac_out_n');
+    }
+
+    function distPointToSeg(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1, dy = y2 - y1;
+      const len2 = dx * dx + dy * dy;
+      if (len2 === 0) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    function measureClampAtDevice(clampDev) {
+      const jawX = clampDev.x + 28;
+      const jawY = clampDev.y + 24;
+      const clampedWires = [];
+
+      state.wires.forEach(w => {
+        const p1 = getTerminalInfo(w.fromDevice, w.fromTerm);
+        const p2 = getTerminalInfo(w.toDevice, w.toTerm);
+        const geom = computeOrthogonalWire(p1, p2, p1.side, p2.side, w.bendOffset || 0);
+        const coords = geom.d.match(/-?\d+/g);
+        if (!coords) return;
+        let minD = Infinity;
+        for (let i = 0; i + 3 < coords.length; i += 2) {
+          const d = distPointToSeg(jawX, jawY, +coords[i], +coords[i + 1], +coords[i + 2], +coords[i + 3]);
+          if (d < minD) minD = d;
+        }
+        if (minD < 38) clampedWires.push(w);
+      });
+
+      if (clampedWires.length === 0) {
+        return { wire: null, wireCount: 0, amps: 0, volts: 0, watts: 0, kind: 'AUTO', shorted: false, canceled: false };
+      }
+
+      let netSignedAmps = 0;
+      let netSignedWatts = 0;
+      let anyShorted = false;
+      let hasPos = false;
+      let hasNeg = false;
+      let lastVolts = 0;
+      let lastKind = 'AUTO';
+
+      clampedWires.forEach(w => {
+        const isDc = w.type.startsWith('dc');
+        lastKind = isDc ? 'DC' : 'AC';
+        if (state.live.shortedWireIds.has(w.id)) anyShorted = true;
+
+        const flow = state.live.wireFlows.get(w.id);
+        const watts = flow && flow.active ? flow.power : 0;
+        let volts = isDc ? 48 : 220;
+        if (isDc) {
+          const d1 = state.devices.find(d => d.id === w.fromDevice);
+          const d2 = state.devices.find(d => d.id === w.toDevice);
+          if ((d1 && d1.type === 'pv') || (d2 && d2.type === 'pv')) volts = 350;
+        }
+        if (watts > 0) lastVolts = volts;
+
+        const wireAmps = watts > 0 ? watts / volts : 0;
+        const isPositiveOrLive = (w.type === 'dc_pos' || w.type === 'ac_l');
+        if (isPositiveOrLive) hasPos = true;
+        else hasNeg = true;
+
+        const sign = isPositiveOrLive ? 1 : -1;
+        netSignedAmps += sign * wireAmps;
+        netSignedWatts += sign * watts;
+      });
+
+      if (anyShorted) {
+        return { wire: clampedWires[0], wireCount: clampedWires.length, amps: 999.9, volts: 0, watts: 0, kind: lastKind, shorted: true, canceled: false };
+      }
+
+      const finalAmps = Math.abs(netSignedAmps) < 0.01 ? 0 : Math.abs(netSignedAmps);
+      const finalWatts = finalAmps === 0 ? 0 : Math.abs(netSignedWatts);
+      const canceled = hasPos && hasNeg && finalAmps === 0;
+
+      return {
+        wire: clampedWires[0],
+        wireCount: clampedWires.length,
+        amps: finalAmps,
+        volts: finalAmps > 0 ? lastVolts : 0,
+        watts: finalWatts,
+        kind: canceled ? '2 DÂY' : lastKind,
+        shorted: false,
+        canceled
+      };
+    }
+
+    function runSimulation(dtHours = 0) {
+      const logs = [];
+      const activeIds = new Set();
+      const wireFlows = new Map();
+
+      // Check Short Circuits First
+      const { shortedWires, shortDesc } = detectShortCircuits();
+      state.live.shortedWireIds = shortedWires;
+      state.live.hasShortCircuit = shortedWires.size > 0;
+
+      const shortBanner = document.getElementById('shortCircuitBanner');
+      if (state.live.hasShortCircuit) {
+        shortBanner.classList.remove('hidden');
+        document.getElementById('shortCircuitText').textContent = `LỖI NGẮN MẠCH: ${shortDesc}! Hãy xóa dây đỏ.`;
+        logs.push({ level: 'err', text: `NGẮN MẠCH: ${shortDesc}! Hệ thống đã tự ngắt bảo vệ.` });
+        state.live.pvW = 0;
+        state.live.batW = 0;
+        state.live.gridW = 0;
+        state.live.loadW = 0;
+        state.live.activeDeviceIds = activeIds;
+        state.live.wireFlows = wireFlows;
+        state.live.logs = logs;
+        updateDashboardUI();
+        return;
+      } else {
+        shortBanner.classList.add('hidden');
+      }
+
+      let totalPvW = 0;
+      let totalBatW = 0;
+      let totalGridW = 0;
+      let totalLoadW = 0;
+
+      const inverters = state.devices.filter(d => d.type === 'inverter');
+
+      inverters.forEach(inv => {
+        if (!inv.props.on) {
+          logs.push({ level: 'warn', text: 'Biến tần đang TẮT.' });
+          return;
+        }
+        activeIds.add(inv.id);
+
+        // Trace both Parallel and Series PV strings from inv:pv_pos -> ... -> inv:pv_neg
+        let invPvW = 0;
+        const activePvSet = new Set();
+        const pvWirePower = new Map();
+
+        function tracePvFrom(devId, termId, visitedTerms, pathPvs, pathWires) {
+          const reach = findReachableTerminals(devId, termId, 'cb_dc');
+          // Check if we returned to inv:pv_neg
+          if (reach.has(inv.id + ':pv_neg') && pathPvs.length > 0) {
+            const closingWires = reach.get(inv.id + ':pv_neg');
+            const fullWires = [...pathWires, ...closingWires];
+            let stringW = 0;
+            pathPvs.forEach(pv => {
+              activePvSet.add(pv.id);
+              stringW += Math.round(pv.props.count * pv.props.wpPerPanel * (state.irradiance / 100) * 0.92);
+            });
+            if (stringW > 0) {
+              fullWires.forEach(item => {
+                const prev = pvWirePower.get(item.wire.id) || { power: 0, reverse: !item.reverse };
+                pvWirePower.set(item.wire.id, { power: prev.power + stringW, reverse: !item.reverse });
+              });
+            }
+          }
+          // Check if we reached any PV panel's pv_pos to continue series chain
+          state.devices.filter(d => d.type === 'pv').forEach(pv => {
+            const key = pv.id + ':pv_pos';
+            if (reach.has(key) && !visitedTerms.has(key)) {
+              const nextVisited = new Set(visitedTerms);
+              nextVisited.add(key);
+              nextVisited.add(pv.id + ':pv_neg');
+              tracePvFrom(
+                pv.id,
+                'pv_neg',
+                nextVisited,
+                [...pathPvs, pv],
+                [...pathWires, ...reach.get(key)]
+              );
+            }
+          });
+        }
+
+        tracePvFrom(inv.id, 'pv_pos', new Set([inv.id + ':pv_pos']), [], []);
+        activePvSet.forEach(pvId => {
+          const pv = state.devices.find(d => d.id === pvId);
+          if (pv) {
+            activeIds.add(pv.id);
+            invPvW += Math.round(pv.props.count * pv.props.wpPerPanel * (state.irradiance / 100) * 0.92);
+          }
+        });
+        pvWirePower.forEach((info, wireId) => {
+          wireFlows.set(wireId, { active: true, power: info.power, reverse: info.reverse });
+        });
+        totalPvW += invPvW;
+
+        const reachBatPos = findReachableTerminals(inv.id, 'bat_pos', 'cb_dc');
+        const reachBatNeg = findReachableTerminals(inv.id, 'bat_neg', 'cb_dc');
+        const connectedBats = state.devices.filter(d => d.type === 'battery' && reachBatPos.has(d.id + ':bat_pos') && reachBatNeg.has(d.id + ':bat_neg'));
+        connectedBats.forEach(b => activeIds.add(b.id));
+
+        const reachGridL = findReachableTerminals(inv.id, 'ac_in_l', 'cb_ac');
+        const reachGridN = findReachableTerminals(inv.id, 'ac_in_n', 'cb_ac');
+        const connectedGrids = state.devices.filter(d => d.type === 'grid' && d.props.enabled && reachGridL.has(d.id + ':grid_l') && reachGridN.has(d.id + ':grid_n'));
+        connectedGrids.forEach(g => activeIds.add(g.id));
+
+        const connectedLoads = findAllConnectedLoads(inv.id);
+        let demandedLoadW = 0;
+        connectedLoads.forEach(item => {
+          if (item.device.props.on) demandedLoadW += item.device.props.watts;
+        });
+
+        if (demandedLoadW > inv.props.maxPowerW) {
+          inv.props.overloaded = true;
+          inv.props.on = false;
+          logs.push({ level: 'err', text: `QUÁ TẢI Inverter (${demandedLoadW}W > ${inv.props.maxPowerW}W)! Đã tự ngắt bảo vệ.` });
+          showToast(`Quá tải Inverter (${demandedLoadW}W > ${inv.props.maxPowerW}W)! Hãy tắt bớt tải và bật lại Inverter.`);
+          return;
+        }
+        inv.props.overloaded = false;
+
+        let suppliedLoadW = 0;
+        let batPowerW = 0;
+        let gridPowerW = 0;
+
+        const hasBat = connectedBats.length > 0;
+        const bat = connectedBats[0];
+        const canDischarge = hasBat && bat.props.soc > 10;
+        const canCharge = hasBat && bat.props.soc < 100;
+        const hasGrid = connectedGrids.length > 0;
+
+        if (inv.props.priority === 'SBU') {
+          if (invPvW >= demandedLoadW) {
+            suppliedLoadW = demandedLoadW;
+            const excess = invPvW - demandedLoadW;
+            if (canCharge && excess > 0) {
+              batPowerW = Math.min(excess, bat.props.maxRateW);
+            }
+          } else {
+            const deficit = demandedLoadW - invPvW;
+            if (canDischarge) {
+              const fromBat = Math.min(deficit, bat.props.maxRateW);
+              batPowerW = -fromBat;
+              const rem = deficit - fromBat;
+              if (rem > 0) {
+                if (hasGrid) {
+                  gridPowerW = rem;
+                  suppliedLoadW = demandedLoadW;
+                } else {
+                  suppliedLoadW = 0;
+                  logs.push({ level: 'err', text: 'Thiếu công suất xả Pin và không có điện lưới!' });
+                }
+              } else {
+                suppliedLoadW = demandedLoadW;
+              }
+            } else if (hasGrid) {
+              gridPowerW = deficit;
+              suppliedLoadW = demandedLoadW;
+            } else {
+              suppliedLoadW = 0;
+              if (demandedLoadW > 0) logs.push({ level: 'err', text: 'Hết nắng, pin yếu và không có điện lưới — mất điện tải AC.' });
+            }
+          }
+        } else {
+          if (invPvW >= demandedLoadW) {
+            suppliedLoadW = demandedLoadW;
+            const excess = invPvW - demandedLoadW;
+            if (canCharge && excess > 0) batPowerW = Math.min(excess, bat.props.maxRateW);
+          } else {
+            const deficit = demandedLoadW - invPvW;
+            if (hasGrid) {
+              gridPowerW = deficit;
+              suppliedLoadW = demandedLoadW;
+            } else if (canDischarge) {
+              batPowerW = -Math.min(deficit, bat.props.maxRateW);
+              suppliedLoadW = (invPvW + Math.abs(batPowerW)) >= demandedLoadW ? demandedLoadW : 0;
+            } else {
+              suppliedLoadW = 0;
+            }
+          }
+        }
+
+        if (hasBat && dtHours > 0 && batPowerW !== 0) {
+          const dKwh = (batPowerW / 1000) * dtHours;
+          const dSoc = (dKwh / bat.props.capacityKwh) * 100;
+          bat.props.soc = Math.max(10, Math.min(100, bat.props.soc + dSoc));
+        }
+
+        if (suppliedLoadW > 0) {
+          connectedLoads.forEach(item => {
+            if (item.device.props.on) {
+              activeIds.add(item.device.id);
+              [...item.wiresL, ...item.wiresN].forEach(wItem => {
+                wireFlows.set(wItem.wire.id, { active: true, power: item.device.props.watts, reverse: wItem.reverse });
+              });
+            }
+          });
+        }
+
+        if (hasBat && Math.abs(batPowerW) > 5) {
+          const isCharging = batPowerW > 0;
+          reachBatPos.get(bat.id + ':bat_pos').forEach(wItem => {
+            wireFlows.set(wItem.wire.id, { active: true, power: Math.abs(batPowerW), reverse: isCharging ? wItem.reverse : !wItem.reverse, kind: isCharging ? 'bat_charge' : 'dc' });
+          });
+          reachBatNeg.get(bat.id + ':bat_neg').forEach(wItem => {
+            wireFlows.set(wItem.wire.id, { active: true, power: Math.abs(batPowerW), reverse: isCharging ? !wItem.reverse : wItem.reverse, kind: isCharging ? 'bat_charge' : 'dc' });
+          });
+        }
+
+        if (hasGrid && gridPowerW > 5) {
+          const g = connectedGrids[0];
+          [...reachGridL.get(g.id + ':grid_l'), ...reachGridN.get(g.id + ':grid_n')].forEach(wItem => {
+            wireFlows.set(wItem.wire.id, { active: true, power: gridPowerW, reverse: !wItem.reverse });
+          });
+        }
+
+        totalBatW += batPowerW;
+        totalGridW += gridPowerW;
+        totalLoadW += suppliedLoadW;
+      });
+
+      // Allow Grid (Lưới EVN) to power AC loads directly (e.g. Lưới EVN -> CB AC -> Tải AC) without requiring an Inverter
+      state.devices.filter(d => d.type === 'grid' && d.props.enabled).forEach(g => {
+        const directLoads = findAllConnectedLoadsFromSource(g.id, 'grid_l', 'grid_n');
+        let directW = 0;
+        directLoads.forEach(item => {
+          if (item.device.props.on && !activeIds.has(item.device.id)) {
+            activeIds.add(g.id);
+            activeIds.add(item.device.id);
+            directW += item.device.props.watts;
+            [...item.wiresL, ...item.wiresN].forEach(wItem => {
+              wireFlows.set(wItem.wire.id, { active: true, power: item.device.props.watts, reverse: wItem.reverse });
+            });
+          }
+        });
+        if (directW > 0) {
+          totalGridW += directW;
+          totalLoadW += directW;
+          logs.push({ level: 'ok', text: `Lưới EVN đang cấp trực tiếp ${directW}W cho tải AC.` });
+        }
+      });
+
+      state.devices.filter(d => d.type === 'cb_dc' || d.type === 'cb_ac').forEach(cb => {
+        if (!cb.props.closed && !cb.props.tripped) logs.push({ level: 'warn', text: `${DEVICE_TYPES[cb.type].shortName} đang NGẮT (OFF).` });
+        if (cb.props.tripped) logs.push({ level: 'err', text: `${DEVICE_TYPES[cb.type].shortName} bị TRIP bảo vệ!` });
+      });
+
+      if (inverters.length === 0 && totalGridW === 0 && state.devices.length > 0) {
+        logs.push({ level: 'warn', text: 'Chưa có Biến tần (Inverter) hoặc tải đang chạy lưới trên sơ đồ.' });
+      }
+      if (logs.length === 0) {
+        logs.push({ level: 'ok', text: `Hệ thống ổn định. PV: ${Math.round(totalPvW)}W | Tải: ${Math.round(totalLoadW)}W.` });
+      }
+
+      state.live.pvW = totalPvW;
+      state.live.batW = totalBatW;
+      state.live.gridW = totalGridW;
+      state.live.loadW = totalLoadW;
+      state.live.activeDeviceIds = activeIds;
+      state.live.wireFlows = wireFlows;
+      state.live.logs = logs;
+
+      updateDashboardUI();
+    }
+
+    function updateDashboardUI() {
+      document.getElementById('metricPv').textContent = Math.round(state.live.pvW) + ' W';
+      const bat = state.devices.find(d => d.type === 'battery');
+      const socText = bat ? ` (${bat.props.soc.toFixed(0)}%)` : '';
+      const batPrefix = state.live.batW > 5 ? '+' : '';
+      document.getElementById('metricBat').textContent = `${batPrefix}${Math.round(state.live.batW)} W${socText}`;
+      document.getElementById('metricGrid').textContent = Math.round(state.live.gridW) + ' W';
+      document.getElementById('metricLoad').textContent = Math.round(state.live.loadW) + ' W';
+
+      systemLogsEl.innerHTML = state.live.logs.map(l => {
+        const cls = l.level === 'err' ? 'text-rose-400 bg-rose-500/10 border-rose-500/30'
+                  : l.level === 'warn' ? 'text-amber-300 bg-amber-500/10 border-amber-500/30'
+                  : 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30';
+        return `<div class="px-2 py-1.5 rounded border ${cls}">${l.text}</div>`;
+      }).join('');
+
+      let anyCardChanged = false;
+      state.devices.forEach(dev => {
+        const card = devicesLayer.querySelector(`.device-card[data-id="${dev.id}"]`);
+        if (card) {
+          const body = card.querySelector('.device-body');
+          const nextHtml = getDeviceBodyHtml(dev);
+          if (body && dev._lastBodyHtml !== nextHtml) {
+            dev._lastBodyHtml = nextHtml;
+            body.innerHTML = nextHtml;
+            anyCardChanged = true;
+          }
+        }
+      });
+      if (anyCardChanged) lucide.createIcons({ nodes: [devicesLayer] });
+    }
+
+    function pushChartPoint() {
+      if (!powerChart) return;
+      const h = Math.floor(state.simMinutes / 60) % 24;
+      const m = Math.floor(state.simMinutes % 60);
+      const label = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+
+      state.chartHistory.labels.push(label);
+      state.chartHistory.pv.push(Math.round(state.live.pvW));
+      state.chartHistory.load.push(Math.round(state.live.loadW));
+      state.chartHistory.bat.push(Math.round(Math.abs(state.live.batW)));
+
+      if (state.chartHistory.labels.length > 24) {
+        state.chartHistory.labels.shift();
+        state.chartHistory.pv.shift();
+        state.chartHistory.load.shift();
+        state.chartHistory.bat.shift();
+      }
+      powerChart.data.labels = state.chartHistory.labels;
+      powerChart.data.datasets[0].data = state.chartHistory.pv;
+      powerChart.data.datasets[1].data = state.chartHistory.load;
+      powerChart.data.datasets[2].data = state.chartHistory.bat;
+      powerChart.update();
+    }
+
+    // =========================================================================
+    // 9. INSPECTOR PANEL
+    // =========================================================================
+    function renderInspector() {
+      const dev = state.devices.find(d => d.id === state.selectedDeviceId);
+      if (!dev) {
+        deleteDeviceBtn.classList.add('hidden');
+        inspectorContent.innerHTML = '<p class="text-slate-400 italic">Nhấn vào một thiết bị trên sơ đồ để xem và chỉnh sửa thông số.</p>';
+        return;
+      }
+      deleteDeviceBtn.classList.remove('hidden');
+      const def = DEVICE_TYPES[dev.type];
+      const p = dev.props;
+      let fieldsHtml = '';
+
+      if (dev.type === 'pv') {
+        fieldsHtml = `
+          <label class="block"><span class="text-slate-400">Số lượng tấm (tùy thích):</span>
+            <input type="number" min="1" max="999" value="${p.count}" data-prop="count" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-100" />
+          </label>
+          <label class="block"><span class="text-slate-400">Công suất mỗi tấm (300W - 1000W):</span>
+            <div class="flex items-center gap-2 mt-1">
+              <input type="range" min="300" max="1000" step="10" value="${p.wpPerPanel}" data-prop="wpPerPanel" class="flex-1 accent-amber-400" />
+              <span class="text-amber-300 font-bold w-14 text-right">${p.wpPerPanel}W</span>
+            </div>
+            <input type="number" min="300" max="1000" step="10" value="${p.wpPerPanel}" data-prop="wpPerPanel" class="mt-1.5 w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-100" />
+          </label>
+          <p class="text-[10px] text-slate-400">Bạn có thể thêm nhiều tấm PV và nối tiếp (PV- sang PV+) hoặc song song (PV+ với PV+).</p>
+        `;
+      } else if (dev.type === 'battery') {
+        fieldsHtml = `
+          <label class="block"><span class="text-slate-400">Dung lượng (kWh):</span>
+            <input type="number" min="1" max="50" step="0.5" value="${p.capacityKwh}" data-prop="capacityKwh" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-100" />
+          </label>
+          <label class="block"><span class="text-slate-400">Mức pin hiện tại (% SOC):</span>
+            <input type="range" min="10" max="100" value="${Math.round(p.soc)}" data-prop="soc" class="mt-1 w-full accent-emerald-400" />
+            <span class="text-emerald-300 font-bold">${Math.round(p.soc)}%</span>
+          </label>
+        `;
+      } else if (dev.type === 'inverter') {
+        fieldsHtml = `
+          <label class="block"><span class="text-slate-400">Công suất tối đa (W):</span>
+            <input type="number" min="1000" max="20000" step="500" value="${p.maxPowerW}" data-prop="maxPowerW" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-100" />
+          </label>
+          <label class="block"><span class="text-slate-400">Chế độ ưu tiên:</span>
+            <select data-prop="priority" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-100">
+              <option value="SBU" ${p.priority === 'SBU' ? 'selected' : ''}>SBU (Pin Mặt Trời -> Pin Lưu Trữ -> Lưới)</option>
+              <option value="SUB" ${p.priority === 'SUB' ? 'selected' : ''}>SUB (Pin Mặt Trời -> Lưới -> Pin Lưu Trữ)</option>
+            </select>
+          </label>
+        `;
+      } else if (dev.type.startsWith('load_')) {
+        fieldsHtml = `
+          <label class="block"><span class="text-slate-400">Công suất tiêu thụ (W):</span>
+            <input type="number" min="5" max="5000" step="10" value="${p.watts}" data-prop="watts" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-100" />
+          </label>
+        `;
+      } else {
+        fieldsHtml = `<p class="text-slate-400">Nhấn trực tiếp vào công tắc trên thiết bị để đóng/ngắt mạch.</p>`;
+      }
+
+      inspectorContent.innerHTML = `
+        <div class="flex items-center gap-2 pb-2 border-b border-slate-800">
+          <i data-lucide="${def.icon}" class="w-4 h-4 text-${def.color}-400"></i>
+          <span class="font-bold text-slate-100">${def.name}</span>
+        </div>
+        <div class="space-y-2.5">${fieldsHtml}</div>
+      `;
+      lucide.createIcons();
+
+      inspectorContent.querySelectorAll('input, select').forEach(inp => {
+        inp.addEventListener('input', e => {
+          const prop = e.target.dataset.prop;
+          let val = e.target.type === 'number' || e.target.type === 'range' ? parseFloat(e.target.value) || 0 : e.target.value;
+          if (dev.type === 'pv' && prop === 'wpPerPanel') {
+            val = Math.max(300, Math.min(1000, val));
+          }
+          if (dev.type === 'pv' && prop === 'count') {
+            val = Math.max(1, Math.round(val));
+          }
+          dev.props[prop] = val;
+          runSimulation();
+          if (e.target.type === 'range') renderInspector();
+        });
+      });
+    }
+
+    // =========================================================================
+    // 10. PRESETS
+    // =========================================================================
+    function loadPreset(name, recordHistory = false) {
+      if (recordHistory) pushHistory();
+      state.isRestoringHistory = true;
+      state.devices = [];
+      state.wires = [];
+      state.selectedDeviceId = null;
+      state.selectedWireId = null;
+      wireToolbar.classList.add('hidden');
+
+      if (name === 'empty') {
+        state.isRestoringHistory = false;
+        renderDevices();
+        renderInspector();
+        runSimulation();
+        updateUndoButton();
+        return;
+      }
+
+      const pv1 = addDevice('pv', 250, 10, { count: 5, wpPerPanel: 550 });
+      const pv2 = addDevice('pv', 500, 10, { count: 5, wpPerPanel: 550 });
+      const cbDcPv = addDevice('cb_dc', 395, 255);
+      const inv = addDevice('inverter', 360, 410);
+      const cbDcBat = addDevice('cb_dc', 395, 620);
+      const bat = addDevice('battery', 380, 780, { soc: 78, capacityKwh: 5.12 });
+
+      // 2 PV clusters wired in parallel to CB DC
+      addWire(pv1.id, 'pv_pos', cbDcPv.id, 'in_pos');
+      addWire(pv1.id, 'pv_neg', cbDcPv.id, 'in_neg');
+      addWire(pv2.id, 'pv_pos', cbDcPv.id, 'in_pos');
+      addWire(pv2.id, 'pv_neg', cbDcPv.id, 'in_neg');
+      addWire(cbDcPv.id, 'out_pos', inv.id, 'pv_pos');
+      addWire(cbDcPv.id, 'out_neg', inv.id, 'pv_neg');
+
+      addWire(inv.id, 'bat_pos', cbDcBat.id, 'in_pos');
+      addWire(inv.id, 'bat_neg', cbDcBat.id, 'in_neg');
+      addWire(cbDcBat.id, 'out_pos', bat.id, 'bat_pos');
+      addWire(cbDcBat.id, 'out_neg', bat.id, 'bat_neg');
+
+      if (name === 'hybrid_full') {
+        const grid = addDevice('grid', 30, 410);
+        const cbAcIn = addDevice('cb_ac', 180, 530);
+        addWire(grid.id, 'grid_l', cbAcIn.id, 'in_l');
+        addWire(grid.id, 'grid_n', cbAcIn.id, 'in_n');
+        addWire(cbAcIn.id, 'out_l', inv.id, 'ac_in_l');
+        addWire(cbAcIn.id, 'out_n', inv.id, 'ac_in_n');
+      }
+
+      const cbAcOut = addDevice('cb_ac', 660, 420);
+      addWire(inv.id, 'ac_out_l', cbAcOut.id, 'in_l');
+      addWire(inv.id, 'ac_out_n', cbAcOut.id, 'in_n');
+
+      const fan = addDevice('load_fan', 910, 60);
+      const light = addDevice('load_light', 910, 210);
+      const tv = addDevice('load_tv', 910, 360);
+      const fridge = addDevice('load_fridge', 910, 510);
+      const ac = addDevice('load_ac', 910, 660);
+
+      [fan, light, tv, fridge, ac].forEach(load => {
+        addWire(cbAcOut.id, 'out_l', load.id, 'l');
+        addWire(cbAcOut.id, 'out_n', load.id, 'n');
+      });
+
+      state.selectedDeviceId = null;
+      state.isRestoringHistory = false;
+      renderDevices();
+      renderInspector();
+      runSimulation();
+      pushChartPoint();
+      updateUndoButton();
+    }
+
+    // =========================================================================
+    // 11. EVENT LISTENERS & LOOP
+    // =========================================================================
+    document.getElementById('irradianceSlider').addEventListener('input', e => {
+      state.irradiance = parseInt(e.target.value, 10);
+      document.getElementById('irradianceLabel').textContent = state.irradiance + '%';
+      runSimulation();
+    });
+
+    document.getElementById('presetSelect').addEventListener('change', e => {
+      loadPreset(e.target.value, true);
+    });
+    document.getElementById('undoBtn').addEventListener('click', undoHistory);
+
+    document.getElementById('deleteSelectedWireBtn').addEventListener('click', () => {
+      if (state.selectedWireId) removeWire(state.selectedWireId);
+    });
+    document.getElementById('deselectWireBtn').addEventListener('click', () => {
+      state.selectedWireId = null;
+      wireToolbar.classList.add('hidden');
+      renderWires();
+    });
+    deleteDeviceBtn.addEventListener('click', () => {
+      if (state.selectedDeviceId) removeDevice(state.selectedDeviceId);
+    });
+
+    canvasContainer.addEventListener('click', e => {
+      if (state.justDraggedWire) {
+        state.justDraggedWire = false;
+        return;
+      }
+      if (e.target === canvasContainer || e.target === flowCanvas || e.target === workspaceWrapper || e.target === workspaceStage || e.target === devicesLayer) {
+        if (state.wiringFrom) cancelWiring();
+        state.selectedDeviceId = null;
+        state.selectedWireId = null;
+        wireToolbar.classList.add('hidden');
+        document.querySelectorAll('.device-card').forEach(el => el.classList.remove('selected'));
+        renderInspector();
+      }
+    });
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && state.wiringFrom) {
+        cancelWiring();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) {
+        e.preventDefault();
+        undoHistory();
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) {
+        if (state.selectedWireId) removeWire(state.selectedWireId);
+        else if (state.selectedDeviceId) removeDevice(state.selectedDeviceId);
+      }
+    });
+
+    document.getElementById('toggleAutoTimeBtn').addEventListener('click', () => {
+      state.autoTime = !state.autoTime;
+      const btn = document.getElementById('toggleAutoTimeBtn');
+      btn.innerHTML = state.autoTime
+        ? '<i data-lucide="pause" class="w-3 h-3"></i><span>Tạm dừng</span>'
+        : '<i data-lucide="play" class="w-3 h-3"></i><span>Chạy 24h</span>';
+      lucide.createIcons();
+    });
+
+    document.getElementById('toggleLeftPanelBtn').addEventListener('click', () => {
+      document.getElementById('leftPanel').classList.toggle('-translate-x-full');
+    });
+    document.getElementById('closeLeftPanelBtn').addEventListener('click', () => {
+      document.getElementById('leftPanel').classList.add('-translate-x-full');
+    });
+    document.getElementById('toggleRightPanelBtn').addEventListener('click', () => {
+      document.getElementById('rightPanel').classList.toggle('translate-x-full');
+    });
+    document.getElementById('closeRightPanelBtn').addEventListener('click', () => {
+      document.getElementById('rightPanel').classList.add('translate-x-full');
+    });
+    document.getElementById('helpBtn').addEventListener('click', () => document.getElementById('helpModal').classList.remove('hidden'));
+    document.getElementById('closeHelpBtn').addEventListener('click', () => document.getElementById('helpModal').classList.add('hidden'));
+    document.getElementById('okHelpBtn').addEventListener('click', () => document.getElementById('helpModal').classList.add('hidden'));
+
+    setInterval(() => {
+      if (state.autoTime) {
+        state.simMinutes = (state.simMinutes + 15) % (24 * 60);
+        const h = Math.floor(state.simMinutes / 60);
+        const m = state.simMinutes % 60;
+        document.getElementById('simTimeLabel').textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+
+        if (h >= 6 && h <= 18) {
+          const rad = ((state.simMinutes - 360) / 720) * Math.PI;
+          state.irradiance = Math.round(Math.sin(rad) * 95);
+        } else {
+          state.irradiance = 0;
+        }
+        document.getElementById('irradianceSlider').value = state.irradiance;
+        document.getElementById('irradianceLabel').textContent = state.irradiance + '%';
+
+        runSimulation(0.25);
+        pushChartPoint();
+      }
+    }, 1000);
+
+    initPalette();
+    initChart();
+    loadPreset('hybrid_full');
+    fitAllToScreen();
+  </script>
+</body>
+</html>

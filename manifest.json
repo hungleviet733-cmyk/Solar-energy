@@ -1,0 +1,32 @@
+{
+  "id": "./",
+  "name": "Solar Energy - Mô Phỏng Điện Mặt Trời",
+  "short_name": "Solar Energy",
+  "description": "Phần mềm mô phỏng hệ thống điện mặt trời tương tác với giàn pin PV, CB AC/DC, biến tần Hybrid, pin lưu trữ, tải tiêu thụ và ampe kìm 3633TD.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

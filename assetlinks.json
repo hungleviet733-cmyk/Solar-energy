@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.netlify.papaya_sundae_99ccb7.twa",
+      "sha256_cert_fingerprints": [
+        "CD:D4:F3:05:3A:F2:F2:AD:BF:FF:1D:32:27:93:8B:DD:25:C8:49:EA:C8:EE:82:F5:6B:EA:E8:FF:AD:73:5C:D4"
+      ]
+    }
+  }
+]
